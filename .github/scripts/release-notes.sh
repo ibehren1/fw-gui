@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Writes the body of release <tag> to stdout, for publish.yml.
 #
-#   release-notes.sh <tag> <sha> <repo> <ghcr image> <docker hub image>
+#   release-notes.sh <tag> <sha> <repo> <ghcr image>
 #
 # Sections, each only when it has something in it:
 #   1. The merged pull request's description, minus its "Test plan" section
 #      (a reviewer checklist, not release content).
-#   2. Docker pull commands for this version's images.
+#   2. The docker pull command for this version's GHCR image.
 #   3. Every commit since the previous release, oldest first, as a list of
 #      subjects; the subjects carry the x.y.z each commit bumped to.
 #   4. GitHub's generated notes (pull requests, new contributors, and the
@@ -15,7 +15,7 @@
 # Needs: gh (GH_TOKEN), git with full history and tags (fetch-depth: 0).
 set -euo pipefail
 
-TAG=$1 SHA=$2 REPO=$3 GHCR=$4 HUB=$5
+TAG=$1 SHA=$2 REPO=$3 GHCR=$4
 VERSION=${TAG#v}
 
 # Latest published release before this one (PREVIOUS_TAG overrides, for a
@@ -35,16 +35,15 @@ if [ -n "$PR_BODY" ]; then
   echo
 fi
 
-# 2. Images.
+# 2. Image.
 cat <<NOTES
-## Docker images
+## Docker image
 
 \`\`\`
 docker pull ${GHCR}:${VERSION}
-docker pull ${HUB}:${VERSION}
 \`\`\`
 
-Both are multi-arch (amd64, arm64); \`latest\` points at this release.
+Multi-arch (amd64, arm64); \`latest\` points at this release.
 
 NOTES
 

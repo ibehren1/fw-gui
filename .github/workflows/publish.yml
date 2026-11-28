@@ -7,7 +7,7 @@ name: Publish release
 #
 # The release is titled after the merged pull request, and its notes are
 # written by .github/scripts/release-notes.sh: the pull request's description
-# (minus its "Test plan" section), the docker pull commands, every commit
+# (minus its "Test plan" section), the GHCR docker pull command, every commit
 # since the previous release, and GitHub's generated notes. So the PR
 # description is the release description -- write it for users.
 #
@@ -175,7 +175,7 @@ jobs:
           TAG: v${{ needs.check.outputs.version }}
         run: |
           .github/scripts/release-notes.sh "${TAG}" "${GITHUB_SHA}" "${GITHUB_REPOSITORY}" \
-            "${GHCR_IMAGE}" "${DOCKERHUB_IMAGE}" > release-notes.md
+            "${GHCR_IMAGE}" > release-notes.md
           cat release-notes.md
 
       - name: Create release
