@@ -345,7 +345,7 @@ Settings are read from the environment or a `.env` file (`APP_SECRET_KEY`, `MONG
 **Import report:** what an import brought in, what was kept as extra configuration, and the check that a push would send exactly the firewall's current rules.
 ![Import report](./images/fw-gui_interface_7.png)
 
-**Visualize, packet flow:** interfaces through the filter hooks into chains and groups, with the unused group outlined.
+**Visualize, packet flow:** interfaces down the middle; inbound rules, chains and groups to the right, outbound ones to the left.
 ![Visualize packet flow](./images/fw-gui_interface_8.png)
 
 **Visualize, zone matrix:** who can talk to whom, worked out from the rules and each interface's subnets.
