@@ -174,6 +174,7 @@ from package.ssh_key_store import migrate_legacy_key_files
 from package.start_functions import build_quick_start, config_progress
 from package.telemetry_functions import start_telemetry_heartbeat, telemetry_instance
 from package.user_migration import migrate_sqlite_users
+from package.visualize_functions import visualize_model
 from package import user_store
 from package.user_store import get_user_by_session_id, list_usernames
 from package.validators import is_safe_name
@@ -1829,6 +1830,31 @@ def filter_view():
         filter_dict=filter_dict,
         filter_defaults=filter_defaults(session),
         interface_list=list_interfaces(session),
+        firewall_name=session["firewall_name"],
+        username=session["username"],
+        **session_release_context(session),
+    )
+
+
+#
+# Visualize
+@app.route("/visualize")
+@login_required
+@requires_firewall
+def visualize():
+    """
+    Draw the selected config as pictures: packet flow, reference map, zone
+    matrix and rule sankey (static/visualize.js), from the model that
+    package/visualize_functions.build_model() works out.
+
+    Returns:
+        Response: Rendered visualize template
+    """
+    return render_template(
+        "visualize.html",
+        model=visualize_model(session),
+        file_list=list_user_files(session),
+        snapshot_list=list_snapshots(session),
         firewall_name=session["firewall_name"],
         username=session["username"],
         **session_release_context(session),

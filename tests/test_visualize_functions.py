@@ -116,7 +116,7 @@ def test_chain_rules_endpoints_and_jumps():
     fam = build_model(_doc())["families"]["ipv4"]
     wl = _by(fam["chains"], "WAN_LOCAL")
     ssh = wl["rules"][1]
-    assert ssh["src"] == {"kind": "group", "value": "MGMT", "group_type": "address-group"}
+    assert ssh["src"] == {"kind": "group", "value": "MGMT", "group_type": "address-group", "store": "ipv4"}
     assert ssh["dport"] == {"kind": "port", "value": "22"}
     assert wl["rules"][0]["states"] == ["est", "rel"]
     assert wl["jumped_by"] == ["input 10"]
@@ -149,6 +149,23 @@ def test_group_usage_orphans_and_sharing():
     assert _by(v6["groups"], "MGMT")["orphan"] is True
 
 
+def test_legacy_shared_group_under_ipv6():
+    # Older documents hold port groups under ipv6 too; rules still resolve to
+    # the ipv4 copy, and a type ipv4 lacks falls back to the ipv6 store.
+    doc = _doc()
+    doc["ipv6"]["groups"]["V6ONLY_PORTS"] = dict(doc["ipv4"]["groups"]["V6ONLY_PORTS"])
+    doc["ipv6"]["groups"]["ONLY6"] = {"group_desc": "", "group_type": "port-group", "group_value": ["1"]}
+    doc["ipv6"]["chains"]["WAN6_LOCAL"]["20"] = {"action": "accept", "description": "",
+                                                 "dest_port_type": "port_group", "dest_port": "ONLY6"}
+    doc["ipv6"]["chains"]["WAN6_LOCAL"]["rule-order"].append("20")
+    v6 = build_model(doc)["families"]["ipv6"]
+    copies = [(g["store"], g["orphan"]) for g in v6["groups"] if g["name"] == "V6ONLY_PORTS"]
+    assert sorted(copies) == [("ipv4", False), ("ipv6", True)]
+    only6 = _by(v6["groups"], "ONLY6")
+    assert only6["store"] == "ipv6" and only6["orphan"] is False
+    assert v6["chains"][0]["rules"][1]["dport"]["store"] == "ipv6"
+
+
 def test_interfaces_include_names_only_rules_mention():
     doc = _doc()
     doc["ipv4"]["filters"]["input"]["rules"]["10"]["interface"] = "wg0"
@@ -172,6 +189,7 @@ def test_zone_matrix_verdicts():
     dmz = c["eth2>eth1"]
     assert dmz["verdict"] == "limited"
     assert dmz["services"] == ["tcp port 443"] and dmz["exceptions"] == ["No DMZ to LAN"]
+    assert "Rule 20: No DMZ to LAN dropped." in dmz["why"]
     # Nothing on the input hook for eth2: input default drop.
     assert c["eth2>router"]["verdict"] == "blocked" and c["eth2>router"]["chain"] is None
     assert c["pppoe0>router"]["verdict"] == "limited" and c["pppoe0>router"]["services"] == ["SSH"]

@@ -46,6 +46,8 @@ REFERENCEABLE_GROUP_TYPES = set(RULE_GROUP_TYPES.values())
 
 ROUTER = "router"
 
+PAST = {"accept": "accepted", "drop": "dropped", "reject": "rejected"}
+
 
 # ----------------------------------------------------------------------------
 # Small readers
@@ -58,9 +60,20 @@ def _rule_ids(container, rules):
     return [str(r) for r in order if str(r) in rules and isinstance(rules[str(r)], dict)]
 
 
-def _group_store(family, group_type):
-    """Which family's groups hold a group of this type."""
-    return family if group_type in PER_FAMILY_GROUP_TYPES else "ipv4"
+def _group_store(user_data, family, group_type, name):
+    """
+    Which family's groups a rule reference resolves to.
+
+    Address and network groups are per family; every other type is shared
+    and lives under ipv4. Older documents may still hold a shared type under
+    ipv6 only, so fall back to the rule's own family when ipv4 lacks it.
+    """
+    if group_type in PER_FAMILY_GROUP_TYPES:
+        return family
+    g = ((user_data.get("ipv4") or {}).get("groups") or {}).get(name)
+    if isinstance(g, dict) and g.get("group_type") == group_type:
+        return "ipv4"
+    return family
 
 
 def _endpoint(rule, side):
@@ -119,9 +132,8 @@ def _filter_rule(n, rule):
 
 
 def _group_refs(rule):
-    """(group_type, name) pairs a modelled chain rule points at."""
-    return [(x["group_type"], x["value"]) for x in
-            (rule["src"], rule["dst"], rule["sport"], rule["dport"])
+    """The group references (endpoint dicts) a modelled chain rule holds."""
+    return [x for x in (rule["src"], rule["dst"], rule["sport"], rule["dport"])
             if x and x["kind"] == "group"]
 
 
@@ -195,9 +207,9 @@ def _chain_verdict(chain, why):
                 why.append(f"Rule {r['n']}: {label} accepted.")
             else:
                 exceptions.append(label)
-                why.append(f"Rule {r['n']}: {label} {action}ed.")
+                why.append(f"Rule {r['n']}: {label} {PAST[action]}.")
             continue
-        why.append(f"Rule {r['n']} ({label}): everything else {action}ed.")
+        why.append(f"Rule {r['n']} ({label}): everything else {PAST[action]}.")
         return _settle(action, services, exceptions, replies)
     default = chain["default"]
     why.append(f"Chain default: {default}.")
@@ -347,8 +359,9 @@ def build_model(user_data):
     for family, fam in families.items():
         for c in fam["chains"]:
             for r in c["rules"]:
-                for gtype, name in _group_refs(r):
-                    key = (_group_store(family, gtype), gtype, name)
+                for ref in _group_refs(r):
+                    ref["store"] = _group_store(user_data, family, ref["group_type"], ref["value"])
+                    key = (ref["store"], ref["group_type"], ref["value"])
                     usage.setdefault(key, []).append({"family": family, "chain": c["name"], "n": r["n"]})
 
     flowtables = []
@@ -373,26 +386,26 @@ def build_model(user_data):
             c["orphan"] = not c["jumped_by"] and not c["extra_ref"]
 
         groups = []
-        stores = [(family, gt) for gt in PER_FAMILY_GROUP_TYPES] + [("ipv4", None)]
-        for store, only_type in stores:
+        # The family's own groups, and for IPv6 the shared ones under ipv4.
+        stores = [(family, False)] + ([("ipv4", True)] if family == "ipv6" else [])
+        for store, shared_only in stores:
             for name, g in ((user_data.get(store) or {}).get("groups") or {}).items():
                 if not isinstance(g, dict):
                     continue
                 gtype = g.get("group_type", "")
-                if only_type is not None and gtype != only_type:
-                    continue
-                if only_type is None and gtype in PER_FAMILY_GROUP_TYPES:
+                if shared_only and gtype in PER_FAMILY_GROUP_TYPES:
                     continue
                 users = usage.get((store, gtype, name), [])
                 here = [u for u in users if u["family"] == family]
                 shared = store == "ipv4" and gtype not in PER_FAMILY_GROUP_TYPES
                 # A shared group appears under IPv6 only when IPv6 rules use it.
-                if shared and family == "ipv6" and not here:
+                if shared_only and not here:
                     continue
                 extra_ref = _mentioned(name, extra)
                 groups.append({
                     "name": name,
                     "type": gtype,
+                    "store": store,
                     "description": g.get("group_desc", ""),
                     "values": [v for v in g.get("group_value") or [] if v != ""],
                     "shared": shared,

@@ -1,0 +1,1067 @@
+// Visualize page: draws the selected config four ways.
+//
+// Markup contract (templates/visualize.html):
+//   <script type="application/json" id="viz-model">  model from
+//       package/visualize_functions.build_model()
+//   #viz-root with data-url-* attributes: links into the edit pages
+//   .viz-tabs [data-view]      flow | map | zones | sankey
+//   [data-fam]                 ipv4 | ipv6 buttons
+//   #viz-anim                  animate-packets checkbox
+//   #viz-download, #viz-print  export buttons
+//   #viz-stage, #viz-legend, #viz-panel, #viz-cap
+//
+// The URL hash keeps the view and family (#flow-ipv4) so a reload or a
+// shared link opens the same picture. Everything is drawn with plain SVG
+// using the theme tokens, so Dark and Light both work.
+(function () {
+    "use strict";
+
+    const root = document.getElementById("viz-root");
+    const modelEl = document.getElementById("viz-model");
+    if (!root || !modelEl) {
+        return;
+    }
+    const MODEL = JSON.parse(modelEl.textContent);
+    const URLS = {
+        chain: root.dataset.urlChain,
+        filter: root.dataset.urlFilter,
+        group: root.dataset.urlGroup,
+        iface: root.dataset.urlInterface,
+        flowtable: root.dataset.urlFlowtable,
+    };
+
+    // ------------------------------------------------------------------
+    // Helpers
+    // ------------------------------------------------------------------
+    const NS = "http://www.w3.org/2000/svg";
+    function S(tag, attrs, parent) {
+        const e = document.createElementNS(NS, tag);
+        for (const k in attrs) {
+            if (attrs[k] !== null && attrs[k] !== undefined) {
+                e.setAttribute(k, attrs[k]);
+            }
+        }
+        if (parent) {
+            parent.appendChild(e);
+        }
+        return e;
+    }
+    function T(parent, x, y, str, cls, extra) {
+        const e = S("text", Object.assign({ x: x, y: y, class: cls || "" }, extra || {}), parent);
+        e.textContent = str;
+        return e;
+    }
+    const trunc = (s, n) => (s.length > n ? s.slice(0, Math.max(1, n - 1)) + "…" : s);
+    const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const act = a => `<span class="act act-${esc(a)}">${esc(a || "?")}</span>`;
+    const avg = arr => (arr.length ? arr.reduce((s, v) => s + v, 0) / arr.length : 1e9);
+
+    const TYPE_LABEL = { public_wan: "Public WAN", private_wan: "Private WAN", lan: "LAN", dmz: "DMZ", custom: "Custom" };
+    function ifColor(i) {
+        if (!i || !i.type) {
+            return "var(--muted)";
+        }
+        if (i.type === "custom") {
+            return `var(--if-c-${i.type_color || "blue"})`;
+        }
+        return `var(--if-${i.type})`;
+    }
+    function ifLabel(i) {
+        if (!i || !i.type) {
+            return i && i.known === false ? "not in Interfaces" : "untyped";
+        }
+        return i.type === "custom" ? (i.type_label || "Custom") : TYPE_LABEL[i.type] || i.type;
+    }
+    const gid = (store, type, name) => `group:${store}:${type}:${name}`;
+    function hint(r) {
+        const p = [];
+        if (r.states && r.states.length) {
+            p.push(r.states.join("/"));
+        }
+        if (r.protocol && r.protocol !== "all") {
+            p.push(r.protocol);
+        }
+        if (r.dport) {
+            p.push(r.dport.kind === "group" ? "@" + r.dport.value : r.dport.value);
+        }
+        return p.join(" ");
+    }
+    function ruleLabel(r) {
+        if (r.description) {
+            return r.description;
+        }
+        const h = hint(r);
+        return h || `rule ${r.n}`;
+    }
+    const endpointText = e => (e ? (e.kind === "group" ? "@" + e.value : e.value) : "any");
+
+    // ------------------------------------------------------------------
+    // Graph: one node per interface, hook, filter rule, chain, chain rule,
+    // group and flowtable; edges bound / jump / offload / uses / contain.
+    // ------------------------------------------------------------------
+    function build(famKey) {
+        const F = MODEL.families[famKey];
+        const nodes = {};
+        const edges = [];
+        const add = (id, kind, label, info) => (nodes[id] = { id: id, kind: kind, label: label, info: info });
+        MODEL.interfaces.forEach(i => add("if:" + i.name, "if", i.name, i));
+        // A flowtable belongs to the families that offload to it; one nothing
+        // offloads to is shown (as unused) under IPv4 only.
+        MODEL.flowtables.forEach(ft => {
+            const here = ft.offloaded_by.some(o => o.startsWith(famKey + " "));
+            if (here || (!ft.offloaded_by.length && famKey === "ipv4")) {
+                add("ft:" + ft.name, "ft", ft.name, ft).orphan = !ft.offloaded_by.length;
+            }
+        });
+        F.groups.forEach(g => {
+            const n = add(gid(g.store, g.type, g.name), "group", g.name, g);
+            n.orphan = g.orphan;
+        });
+        F.filters.forEach(f => {
+            add("hook:" + f.hook, "hook", f.hook, f);
+            f.rules.forEach(r => {
+                const id = `rule:${f.hook}:${r.n}`;
+                add(id, "rule", `${f.hook} ${r.n}`, Object.assign({ hook: f.hook }, r));
+                edges.push({ a: "hook:" + f.hook, b: id, k: "contain" });
+                if (r.interface) {
+                    edges.push({ a: "if:" + r.interface, b: id, k: "bound", dis: r.disabled });
+                }
+                if (r.action === "jump" && r.target) {
+                    edges.push({ a: id, b: "chain:" + r.target, k: "jump", dis: r.disabled });
+                } else if (r.action === "offload" && r.target) {
+                    edges.push({ a: id, b: "ft:" + r.target, k: "offload", dis: r.disabled });
+                }
+            });
+        });
+        F.chains.forEach(c => {
+            const n = add("chain:" + c.name, "chain", c.name, c);
+            n.orphan = c.orphan;
+            c.rules.forEach(r => {
+                const id = `crule:${c.name}:${r.n}`;
+                add(id, "crule", `${c.name} ${r.n}`, Object.assign({ chain: c.name }, r));
+                edges.push({ a: "chain:" + c.name, b: id, k: "contain" });
+                [r.src, r.dst, r.sport, r.dport].forEach(x => {
+                    if (x && x.kind === "group") {
+                        edges.push({ a: id, b: gid(x.store, x.group_type, x.value), k: "uses", dis: r.disabled });
+                    }
+                });
+            });
+        });
+        // Anything referenced but not defined gets a placeholder, drawn as missing.
+        edges.forEach(e => {
+            if (nodes[e.b]) {
+                return;
+            }
+            const parts = e.b.split(":");
+            const name = parts[parts.length - 1];
+            if (parts[0] === "chain") {
+                add(e.b, "chain", name, { name: name, rules: [], default: "", jumped_by: [], missing: true });
+            } else if (parts[0] === "ft") {
+                add(e.b, "ft", name, { name: name, interfaces: [], offloaded_by: [], missing: true });
+            } else if (parts[0] === "group") {
+                add(e.b, "group", name, { name: name, store: parts[1], type: parts[2], values: [], used_by: [], missing: true });
+            }
+            nodes[e.b].missing = true;
+        });
+        edges.forEach(e => {
+            if (!nodes[e.a] && e.a.startsWith("if:")) {
+                add(e.a, "if", e.a.slice(3), { name: e.a.slice(3), known: false, type: "" });
+            }
+        });
+        return { fam: famKey, F: F, nodes: nodes, edges: edges };
+    }
+
+    // Upstream + downstream closure: everything a node feeds or is fed by.
+    function related(edges, id) {
+        const out = new Set([id]);
+        [true, false].forEach(down => {
+            const seen = new Set([id]);
+            const st = [id];
+            while (st.length) {
+                const c = st.pop();
+                edges.forEach(e => {
+                    const f = down ? e.a : e.b;
+                    const t = down ? e.b : e.a;
+                    if (f === c && !seen.has(t)) {
+                        seen.add(t);
+                        out.add(t);
+                        st.push(t);
+                    }
+                });
+            }
+        });
+        return out;
+    }
+
+    function badge(parent, x, y, action, w) {
+        const g = S("g", { class: "badge b-" + (action || "none") }, parent);
+        S("rect", { x: x, y: y - 8, width: w || 50, height: 15, rx: 3 }, g);
+        T(g, x + (w || 50) / 2, y + 3, (action || "?").toUpperCase(), "", { "text-anchor": "middle" });
+        return g;
+    }
+    function curve(x1, y1, x2, y2) {
+        const dx = Math.max(30, (x2 - x1) / 2);
+        return `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}`;
+    }
+    function newSvg(w, h) {
+        const svg = S("svg", { class: "viz", viewBox: `0 0 ${w} ${h}`, width: w, height: h, role: "img" });
+        const defs = S("defs", {}, svg);
+        [["jump", "--accent"], ["bound", "--muted"], ["uses", "--ref"], ["offload", "--info"], ["ft", "--info"]].forEach(kv => {
+            const m = S("marker", { id: "viz-ar-" + kv[0], viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }, defs);
+            S("path", { d: "M0,0 L10,5 L0,10 z", style: `fill: var(${kv[1]})` }, m);
+        });
+        return svg;
+    }
+
+    // Hover = trace; click = details. Works for any view that tags elements
+    // with data-node and edges with data-a / data-b.
+    function wireHighlight(svg, edges, oneHop) {
+        const els = Array.from(svg.querySelectorAll("[data-node]"));
+        const lines = Array.from(svg.querySelectorAll("[data-a]"));
+        function on(id) {
+            let set;
+            if (oneHop) {
+                set = new Set([id]);
+                edges.forEach(e => {
+                    if (e.a === id) {
+                        set.add(e.b);
+                    }
+                    if (e.b === id) {
+                        set.add(e.a);
+                    }
+                });
+            } else {
+                set = related(edges, id);
+            }
+            els.forEach(e => e.classList.toggle("dim", !set.has(e.dataset.node)));
+            lines.forEach(l => {
+                const hot = set.has(l.dataset.a) && set.has(l.dataset.b) && (!oneHop || l.dataset.a === id || l.dataset.b === id);
+                l.classList.toggle("dim", !hot);
+                l.classList.toggle("hot", hot);
+            });
+        }
+        function off() {
+            els.concat(lines).forEach(e => e.classList.remove("dim", "hot"));
+        }
+        els.forEach(e => {
+            e.addEventListener("mouseenter", () => on(e.dataset.node));
+            e.addEventListener("mouseleave", off);
+            e.addEventListener("click", ev => {
+                ev.stopPropagation();
+                els.forEach(x => x.classList.remove("sel"));
+                e.classList.add("sel");
+                showPanel(e.dataset.node);
+            });
+        });
+    }
+
+    // ------------------------------------------------------------------
+    // A. Packet flow: interfaces -> hooks (filter rules) -> chains -> groups
+    // ------------------------------------------------------------------
+    function viewFlow(m) {
+        const X = { if: 16, hook: 210, chain: 560, grp: 930 };
+        const W = { if: 150, hook: 260, chain: 290, grp: 170 };
+        const HH = 30, RH = 22, PAD = 6, GAP = 22;
+        const pos = {};
+        const HOOK_SUB = { forward: "routed through the router", input: "to the router itself", output: "from the router itself" };
+
+        let y = 24;
+        m.F.filters.forEach(f => {
+            const h = HH + (f.rules.length + 1) * RH + PAD;
+            pos["hook:" + f.hook] = { x: X.hook, y: y, w: W.hook, h: h };
+            f.rules.forEach((r, i) => {
+                const ry = y + HH + i * RH;
+                pos[`rule:${f.hook}:${r.n}`] = { x: X.hook, y: ry, w: W.hook, h: RH, cy: ry + RH / 2 };
+            });
+            y += h + GAP;
+        });
+        const hookBottom = y;
+
+        // chains column: flowtables first, then chains in first-reference order
+        const order = [];
+        m.F.filters.forEach(f => f.rules.forEach(r => {
+            const id = r.action === "jump" ? "chain:" + r.target : r.action === "offload" ? "ft:" + r.target : null;
+            if (id && m.nodes[id] && !order.includes(id)) {
+                order.push(id);
+            }
+        }));
+        Object.values(m.nodes).forEach(n => {
+            if (n.kind === "chain" && !order.includes(n.id)) {
+                order.push(n.id);
+            }
+        });
+        Object.values(m.nodes).forEach(n => {
+            if (n.kind === "ft" && !order.includes(n.id)) {
+                order.push(n.id);
+            }
+        });
+        order.sort((a, b) => (a.startsWith("ft:") ? 0 : 1) - (b.startsWith("ft:") ? 0 : 1));
+        y = 24;
+        order.forEach(id => {
+            const n = m.nodes[id];
+            const rows = n.kind === "ft" ? 1 : n.info.rules.length + 1;
+            const h = HH + rows * RH + PAD;
+            pos[id] = { x: X.chain, y: y, w: W.chain, h: h, cy: y + HH / 2 };
+            if (n.kind === "chain") {
+                n.info.rules.forEach((r, i) => {
+                    const ry = y + HH + i * RH;
+                    pos[`crule:${n.label}:${r.n}`] = { x: X.chain, y: ry, w: W.chain, h: RH, cy: ry + RH / 2 };
+                });
+            }
+            y += h + GAP;
+        });
+        const chainBottom = y;
+
+        // Side columns sit level with what they connect to, then de-overlap.
+        function place(ids, x, w, h, want) {
+            const items = ids.map(id => ({ id: id, y: want(id) })).sort((a, b) => a.y - b.y);
+            let last = 14;
+            items.forEach(it => {
+                const ty = it.y > 1e8 ? last + 10 : it.y - h / 2;
+                it.y = Math.max(ty, last + 10);
+                last = it.y + h;
+                pos[it.id] = { x: x, y: it.y, w: w, h: h, cy: it.y + h / 2 };
+            });
+            return last;
+        }
+        const ifIds = Object.values(m.nodes).filter(n => n.kind === "if").map(n => n.id);
+        const ifBottom = place(ifIds, X.if, W.if, 46,
+            id => avg(m.edges.filter(e => e.a === id && pos[e.b]).map(e => pos[e.b].cy)));
+        const grpIds = Object.values(m.nodes).filter(n => n.kind === "group").map(n => n.id);
+        const grpBottom = place(grpIds, X.grp, W.grp, 44,
+            id => avg(m.edges.filter(e => e.b === id && pos[e.a]).map(e => pos[e.a].cy)));
+
+        const width = X.grp + W.grp + 16;
+        const height = Math.max(hookBottom, chainBottom, ifBottom + 20, grpBottom + 20, 200);
+        const svg = newSvg(width, height);
+        const gE = S("g", {}, svg);
+        const gN = S("g", {}, svg);
+        const gD = S("g", { class: "dots" }, svg);
+
+        [["Interfaces", X.if], ["Filters (hooks)", X.hook], ["Chains", X.chain], ["Groups", X.grp]].forEach(p => T(gN, p[1], 12, p[0].toUpperCase(), "muted small"));
+
+        m.edges.forEach(e => {
+            const A = pos[e.a], B = pos[e.b];
+            if (!A || !B || e.k === "contain") {
+                return;
+            }
+            const d = curve(A.x + A.w, A.cy, B.x, B.cy);
+            S("path", { d: d, class: `e e-${e.k}${e.dis ? " e-dis" : ""}`, "data-a": e.a, "data-b": e.b, "marker-end": e.k === "bound" ? null : `url(#viz-ar-${e.k})` }, gE);
+        });
+
+        // Packets: interface -> rule -> chain (or flowtable), one path each.
+        const motion = [];
+        m.F.filters.forEach(f => f.rules.forEach(r => {
+            if (r.disabled) {
+                return;
+            }
+            const R = pos[`rule:${f.hook}:${r.n}`];
+            const tgt = pos[(r.action === "jump" ? "chain:" : "ft:") + r.target];
+            if (!R || !tgt) {
+                return;
+            }
+            const tail = " L" + (R.x + R.w) + "," + R.cy + " " + curve(R.x + R.w, R.cy, tgt.x, tgt.cy).replace(/^M[^C]+/, "");
+            if (r.action === "jump" && r.interface && pos["if:" + r.interface]) {
+                const I = pos["if:" + r.interface];
+                motion.push({ d: curve(I.x + I.w, I.cy, R.x, R.cy) + tail, color: ifColor(m.nodes["if:" + r.interface].info) });
+            } else if (r.action === "offload") {
+                const ft = m.nodes["ft:" + r.target];
+                (ft ? ft.info.interfaces : []).forEach(i => {
+                    const I = pos["if:" + i];
+                    if (I) {
+                        motion.push({ d: curve(I.x + I.w, I.cy, R.x, R.cy) + tail, color: "var(--info)", fast: true });
+                    }
+                });
+            }
+        }));
+        motion.slice(0, 60).forEach((p, i) => {
+            const pid = `viz-mp-${m.fam}-${i}`;
+            S("path", { id: pid, d: p.d, fill: "none", stroke: "none" }, gD);
+            for (let k = 0; k < 2; k++) {
+                const c = S("circle", { r: 3.5, class: "dot", style: `fill: ${p.color}; color: ${p.color}` }, gD);
+                const am = S("animateMotion", { dur: p.fast ? "1.6s" : "3.2s", begin: `${((i * 0.53) + k * 1.6) % 3.2}s`, repeatCount: "indefinite" }, c);
+                S("mpath", { href: "#" + pid }, am);
+            }
+        });
+
+        const head = (g, P) => S("path", { d: `M${P.x},${P.y + 4} a4,4 0 0 1 4,-4 h${P.w - 8} a4,4 0 0 1 4,4 v${HH - 4} h${-P.w} z`, class: "box-head" }, g);
+
+        ifIds.forEach(id => {
+            const n = m.nodes[id], P = pos[id], i = n.info;
+            const g = S("g", { "data-node": id, class: i.known === false ? "missing" : "" }, gN);
+            S("rect", { x: P.x, y: P.y, width: P.w, height: P.h, rx: 4, class: "box" }, g);
+            S("rect", { x: P.x, y: P.y, width: 5, height: P.h, rx: 2, style: `fill: ${ifColor(i)}` }, g);
+            T(g, P.x + 14, P.y + 19, trunc(n.label, 12), "mono head");
+            T(g, P.x + P.w - 8, P.y + 19, trunc(ifLabel(i), 12), "small muted", { "text-anchor": "end" });
+            T(g, P.x + 14, P.y + 36, trunc(i.description || "", 22), "small muted");
+        });
+
+        m.F.filters.forEach(f => {
+            const P = pos["hook:" + f.hook];
+            const g = S("g", { "data-node": "hook:" + f.hook }, gN);
+            S("rect", { x: P.x, y: P.y, width: P.w, height: P.h, rx: 4, class: "box" }, g);
+            head(g, P);
+            T(g, P.x + 10, P.y + 19, f.hook, "head");
+            T(g, P.x + 70, P.y + 19, HOOK_SUB[f.hook] || "", "small muted");
+            f.rules.forEach(r => {
+                const R = pos[`rule:${f.hook}:${r.n}`];
+                const rg = S("g", { "data-node": `rule:${f.hook}:${r.n}`, class: r.disabled ? "disabled" : "" }, gN);
+                S("rect", { x: R.x + 1, y: R.y, width: R.w - 2, height: RH, class: "row-hit" }, rg);
+                T(rg, R.x + 10, R.cy + 4, String(r.n), "mono muted");
+                badge(rg, R.x + 38, R.cy, r.action, 54);
+                T(rg, R.x + 100, R.cy + 4, trunc(r.target || "", 14), "mono");
+                const where = r.disabled ? "disabled" : r.interface ? `${r.direction === "outbound" ? "out" : "in"} ${r.interface}` : "any";
+                T(rg, R.x + R.w - 10, R.cy + 4, trunc(where, 14), "small muted", { "text-anchor": "end" });
+            });
+            const dy = P.y + HH + f.rules.length * RH + RH / 2;
+            T(g, P.x + 10, dy + 4, "default", "small muted");
+            badge(g, P.x + 100, dy, f.default, 50);
+            if (!f.rules.length) {
+                T(g, P.x + 160, dy + 4, "no rules", "small muted");
+            }
+        });
+
+        order.forEach(id => {
+            const n = m.nodes[id], P = pos[id];
+            const g = S("g", { "data-node": id, class: [n.kind === "ft" ? "ft" : "", n.orphan ? "orphan" : "", n.missing ? "missing" : ""].join(" ") }, gN);
+            S("rect", { x: P.x, y: P.y, width: P.w, height: P.h, rx: 4, class: "box" }, g);
+            head(g, P);
+            T(g, P.x + 10, P.y + 19, trunc(n.label, 22), "mono head");
+            if (n.kind === "ft") {
+                T(g, P.x + P.w - 10, P.y + 19, n.missing ? "⚠ not defined" : "flowtable · fast path", n.missing ? "warn" : "small muted", { "text-anchor": "end" });
+                T(g, P.x + 10, P.y + HH + RH / 2 + 4, trunc(n.info.interfaces.join("  ⇄  "), 40), "mono ref");
+                return;
+            }
+            const note = n.missing ? "⚠ not defined" : n.orphan ? "⚠ nothing jumps here" : `${n.info.rules.length} rule${n.info.rules.length === 1 ? "" : "s"}`;
+            T(g, P.x + P.w - 10, P.y + 19, note, n.missing || n.orphan ? "warn" : "small muted", { "text-anchor": "end" });
+            n.info.rules.forEach(r => {
+                const R = pos[`crule:${n.label}:${r.n}`];
+                const rg = S("g", { "data-node": `crule:${n.label}:${r.n}`, class: r.disabled ? "disabled" : "" }, gN);
+                S("rect", { x: R.x + 1, y: R.y, width: R.w - 2, height: RH, class: "row-hit" }, rg);
+                T(rg, R.x + 10, R.cy + 4, String(r.n), "mono muted");
+                badge(rg, R.x + 38, R.cy, r.action, 54);
+                const h = trunc(hint(r), 16);
+                T(rg, R.x + 100, R.cy + 4, trunc(r.description || (h ? "" : `rule ${r.n}`), Math.max(8, 27 - Math.ceil(h.length * 1.05))), "");
+                T(rg, R.x + R.w - 10, R.cy + 4, h, "mono small muted", { "text-anchor": "end" });
+            });
+            if (!n.missing) {
+                const dy = P.y + HH + n.info.rules.length * RH + RH / 2;
+                T(g, P.x + 10, dy + 4, "default", "small muted");
+                badge(g, P.x + 100, dy, n.info.default, 50);
+            }
+        });
+
+        grpIds.forEach(id => {
+            const n = m.nodes[id], P = pos[id], gr = n.info;
+            const g = S("g", { "data-node": id, class: (n.orphan ? "orphan" : "") + (n.missing ? " missing" : "") }, gN);
+            S("rect", { x: P.x, y: P.y, width: P.w, height: P.h, rx: 12, class: "box grp" }, g);
+            T(g, P.x + 12, P.y + 18, trunc(n.label, 22), "mono ref");
+            let sub = `${gr.type} · ${gr.values.length}`;
+            let cls = "small muted";
+            if (n.missing) {
+                sub = "⚠ not defined";
+                cls = "warn";
+            } else if (n.orphan) {
+                sub = "⚠ unused";
+                cls = "warn";
+            } else if (!gr.used_by.length && gr.used_elsewhere) {
+                sub = `${gr.type} · used by ${m.fam === "ipv4" ? "IPv6" : "IPv4"}`;
+            }
+            T(g, P.x + 12, P.y + 34, sub, cls);
+        });
+
+        wireHighlight(svg, m.edges, false);
+        return {
+            el: svg, svg: true, legend: [
+                ["line", "var(--muted)", "interface bound to filter rule"], ["line", "var(--accent)", "jump to chain"],
+                ["line", "var(--ref)", "rule uses group"], ["dash", "var(--info)", "offload to flowtable"],
+                ["box", "var(--warn)", "unused, orphan or not defined"], ["text", "", "dots = packets, coloured by interface type"],
+            ],
+        };
+    }
+
+    // ------------------------------------------------------------------
+    // B. Reference map: entities only, small deterministic force layout
+    // ------------------------------------------------------------------
+    function viewMap(m) {
+        const nodes = Object.values(m.nodes).filter(n => ["if", "hook", "chain", "group", "ft"].includes(n.kind));
+        const ent = new Map();
+        m.edges.forEach(e => {
+            let a, b, lab = "";
+            if (e.k === "bound") {
+                a = e.a;
+                b = "hook:" + m.nodes[e.b].info.hook;
+            } else if (e.k === "jump" || e.k === "offload") {
+                a = "hook:" + m.nodes[e.a].info.hook;
+                b = e.b;
+                lab = String(m.nodes[e.a].info.n);
+            } else if (e.k === "uses") {
+                a = "chain:" + m.nodes[e.a].info.chain;
+                b = e.b;
+            } else {
+                return;
+            }
+            const key = `${a}|${b}|${e.k}`;
+            if (!ent.has(key)) {
+                ent.set(key, { a: a, b: b, k: e.k, labs: [], dis: true });
+            }
+            const E = ent.get(key);
+            if (lab) {
+                E.labs.push(lab);
+            }
+            if (!e.dis) {
+                E.dis = false;
+            }
+        });
+        nodes.filter(n => n.kind === "ft").forEach(n => n.info.interfaces.forEach(i => {
+            if (m.nodes["if:" + i]) {
+                ent.set(`ft|${n.id}|${i}`, { a: n.id, b: "if:" + i, k: "ft", labs: [], dis: false });
+            }
+        }));
+        const edges = Array.from(ent.values());
+
+        const LAYER = { if: 0.08, hook: 0.32, ft: 0.4, chain: 0.62, group: 0.9 };
+        const SIZE = { if: [110, 34], hook: [96, 34], ft: [76, 40], chain: [132, 32], group: [136, 28] };
+        const counts = {};
+        nodes.forEach(n => (counts[n.kind] = (counts[n.kind] || 0) + 1));
+        const W = 1140;
+        const H = Math.max(480, Math.max.apply(null, Object.values(counts).concat([1])) * 58);
+        const idx = {};
+        const P = {};
+        nodes.forEach(n => {
+            idx[n.kind] = (idx[n.kind] || 0) + 1;
+            P[n.id] = { x: LAYER[n.kind] * W, y: (idx[n.kind] / (counts[n.kind] + 1)) * H, vx: 0, vy: 0 };
+        });
+        const ITER = nodes.length > 150 ? 200 : 450;
+        for (let it = 0; it < ITER; it++) {
+            const cool = 1 - it / ITER;
+            for (let i = 0; i < nodes.length; i++) {
+                for (let j = i + 1; j < nodes.length; j++) {
+                    const a = P[nodes[i].id], b = P[nodes[j].id];
+                    const dx = a.x - b.x, dy = a.y - b.y, d2 = dx * dx + dy * dy + 0.01;
+                    const f = 5200 / d2, d = Math.sqrt(d2);
+                    a.vx += (dx / d) * f;
+                    a.vy += (dy / d) * f * 1.6;
+                    b.vx -= (dx / d) * f;
+                    b.vy -= (dy / d) * f * 1.6;
+                }
+            }
+            edges.forEach(e => {
+                const a = P[e.a], b = P[e.b];
+                if (!a || !b) {
+                    return;
+                }
+                const dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx * dx + dy * dy) + 0.01, f = (d - 170) * 0.012;
+                a.vx += (dx / d) * f;
+                a.vy += (dy / d) * f;
+                b.vx -= (dx / d) * f;
+                b.vy -= (dy / d) * f;
+            });
+            nodes.forEach(n => {
+                const p = P[n.id];
+                p.vx += (LAYER[n.kind] * W - p.x) * 0.05;
+                p.vy += (H / 2 - p.y) * 0.004;
+                p.x += p.vx * cool;
+                p.y += p.vy * cool;
+                p.vx *= 0.5;
+                p.vy *= 0.5;
+                p.x = Math.min(W - 80, Math.max(80, p.x));
+                p.y = Math.min(H - 30, Math.max(30, p.y));
+            });
+        }
+
+        const svg = newSvg(W, H);
+        const gE = S("g", {}, svg);
+        const gN = S("g", {}, svg);
+        function clip(from, to, n) {
+            const sz = SIZE[n.kind];
+            const dx = from.x - to.x, dy = from.y - to.y;
+            const t = Math.min((sz[0] / 2 + 4) / Math.abs(dx || 1e-6), (sz[1] / 2 + 4) / Math.abs(dy || 1e-6));
+            return { x: to.x + dx * Math.min(t, 1), y: to.y + dy * Math.min(t, 1) };
+        }
+        edges.forEach(e => {
+            const a = P[e.a], b = P[e.b];
+            if (!a || !b) {
+                return;
+            }
+            const s = clip(b, a, m.nodes[e.a]), t = clip(a, b, m.nodes[e.b]);
+            S("line", { x1: s.x, y1: s.y, x2: t.x, y2: t.y, class: `e e-${e.k}${e.dis ? " e-dis" : ""}`, "data-a": e.a, "data-b": e.b, "marker-end": `url(#viz-ar-${e.k})` }, gE);
+            if (e.labs.length) {
+                T(gE, s.x + (t.x - s.x) * 0.72, s.y + (t.y - s.y) * 0.72 - 4, "#" + e.labs.join(",#"), "mono small muted halo", { "text-anchor": "middle", "data-a": e.a, "data-b": e.b });
+            }
+        });
+        nodes.forEach(n => {
+            const p = P[n.id], w = SIZE[n.kind][0], h = SIZE[n.kind][1];
+            const g = S("g", { "data-node": n.id, class: `k-${n.kind}${n.orphan ? " orphan" : ""}${n.missing ? " missing" : ""}` }, gN);
+            const x = p.x - w / 2, y = p.y - h / 2;
+            if (n.kind === "hook") {
+                S("polygon", { points: `${x + 12},${y} ${x + w - 12},${y} ${x + w},${p.y} ${x + w - 12},${y + h} ${x + 12},${y + h} ${x},${p.y}`, class: "shape" }, g);
+            } else if (n.kind === "ft") {
+                S("polygon", { points: `${p.x},${y} ${x + w},${p.y} ${p.x},${y + h} ${x},${p.y}`, class: "shape" }, g);
+            } else if (n.kind === "group") {
+                S("rect", { x: x, y: y, width: w, height: h, rx: h / 2, class: "shape" }, g);
+            } else if (n.kind === "if") {
+                S("rect", { x: x, y: y, width: w, height: h, rx: 5, class: "shape", style: `stroke: ${ifColor(n.info)}` }, g);
+            } else {
+                S("rect", { x: x, y: y, width: w, height: h, rx: 3, class: "shape" }, g);
+            }
+            T(g, p.x, p.y + 4, trunc(n.label, n.kind === "ft" ? 8 : 16), n.kind === "hook" ? "head" : "mono" + (n.kind === "group" ? " ref" : ""), { "text-anchor": "middle" });
+            if (n.missing || n.orphan) {
+                T(g, p.x, y - 5, "⚠ " + (n.missing ? "not defined" : n.kind === "group" ? "unused" : "orphan"), "warn", { "text-anchor": "middle" });
+            }
+            if (n.kind === "if") {
+                T(g, p.x, y + h + 12, ifLabel(n.info), "small muted", { "text-anchor": "middle" });
+            }
+        });
+        wireHighlight(svg, edges, true);
+        return {
+            el: svg, svg: true, legend: [
+                ["box", "var(--if-lan)", "interface (border = type)"], ["box", "var(--accent)", "filter hook"], ["box", "var(--line-strong)", "chain"],
+                ["box", "var(--ref)", "group"], ["box", "var(--info)", "flowtable"], ["line", "var(--accent)", "jump (#rule)"],
+                ["line", "var(--ref)", "uses"], ["box", "var(--warn)", "nothing points at it, or not defined"],
+            ],
+        };
+    }
+
+    // ------------------------------------------------------------------
+    // C. Zone matrix (worked out in Python: model.families[f].zones)
+    // ------------------------------------------------------------------
+    const VERDICT = { open: "Open", limited: "Limited", replies: "Replies only", blocked: "Blocked", unknown: "Unknown" };
+    let zoneCells = {};
+    function viewZones(m) {
+        const Z = m.F.zones;
+        zoneCells = Z.cells;
+        const wrap = document.createElement("div");
+        wrap.className = "zm-wrap";
+        if (!MODEL.interfaces.length) {
+            wrap.innerHTML = `<p class="muted viz-empty">No interfaces yet. Add interfaces (and give them a type) to see who can talk to whom.</p>`;
+            return { el: wrap, legend: [] };
+        }
+        const ifs = {};
+        MODEL.interfaces.forEach(i => (ifs[i.name] = i));
+        const chip = n => (n === "router" ? '<span class="zchip" style="background:var(--accent)"></span>' : `<span class="zchip" style="background:${ifColor(ifs[n])}"></span>`);
+        const sub = n => (n === "router" ? "the firewall itself" : esc(ifs[n].description || ifLabel(ifs[n])));
+        let h = `<table class="zm"><thead><tr><th class="corner">from ↓ &nbsp; to →</th>`;
+        Z.dests.forEach(d => {
+            h += `<th data-col="${esc(d)}">${chip(d)}${esc(d)}<span class="muted">${d === "router" ? "Router" : esc(ifLabel(ifs[d]))}</span></th>`;
+        });
+        h += "</tr></thead><tbody>";
+        Z.sources.forEach(s => {
+            h += `<tr><th data-row="${esc(s)}">${chip(s)}${esc(s)}<span class="muted">${sub(s)}</span></th>`;
+            Z.dests.forEach(d => {
+                if (s === d) {
+                    h += `<td class="self"></td>`;
+                    return;
+                }
+                const key = `${s}>${d}`, c = Z.cells[key];
+                const svc = c.services.slice(0, 3).map(x => esc(trunc(x, 22))).join("<br>") + (c.services.length > 3 ? `<br>+${c.services.length - 3} more` : "");
+                const exc = c.exceptions.length ? `<div class="ex">except ${esc(trunc(c.exceptions[0], 20))}${c.exceptions.length > 1 ? ` +${c.exceptions.length - 1}` : ""}</div>` : "";
+                const fast = c.fast_path ? `<div class="fast">⚡ offloaded (${esc(c.fast_path)})</div>` : "";
+                h += `<td class="v-${c.verdict}" data-cell="${esc(key)}" data-row="${esc(s)}" data-col="${esc(d)}" tabindex="0"><b>${VERDICT[c.verdict]}</b><div class="ch">${esc(c.chain || (c.via ? "" : "filter default"))}</div><div class="sv">${svc}</div>${exc}${fast}</td>`;
+            });
+            h += "</tr>";
+        });
+        h += "</tbody></table>";
+        wrap.innerHTML = h;
+        const tds = Array.from(wrap.querySelectorAll("td[data-cell]"));
+        tds.forEach(td => {
+            td.addEventListener("mouseenter", () => tds.forEach(o => o.classList.toggle("dim", o.dataset.row !== td.dataset.row && o.dataset.col !== td.dataset.col)));
+            td.addEventListener("mouseleave", () => tds.forEach(o => o.classList.remove("dim")));
+            const pick = () => {
+                tds.forEach(o => o.classList.remove("sel"));
+                td.classList.add("sel");
+                showCell(td.dataset.row, td.dataset.col, zoneCells[td.dataset.cell]);
+            };
+            td.addEventListener("click", pick);
+            td.addEventListener("keydown", ev => {
+                if (ev.key === "Enter" || ev.key === " ") {
+                    ev.preventDefault();
+                    pick();
+                }
+            });
+        });
+        return {
+            el: wrap, legend: [
+                ["box", "var(--ok)", "open: new connections allowed"], ["box", "var(--info)", "limited: only the listed services"],
+                ["box", "var(--muted)", "replies only: nothing new gets in"], ["box", "var(--danger)", "blocked"],
+                ["text", "", "worked out from the rules; addresses are not known per interface, so address and group limits count as “some traffic”"],
+            ],
+        };
+    }
+
+    // ------------------------------------------------------------------
+    // D. Rule sankey: interfaces -> chains -> what the rules do
+    // ------------------------------------------------------------------
+    function viewSankey(m) {
+        const NW = 16, GAP = 14;
+        const VCOL = { accept: "var(--ok)", drop: "var(--danger)", reject: "var(--warn)", continue: "var(--muted)", offload: "var(--info)" };
+        const links = [];
+        const bind = {};
+        m.F.filters.forEach(f => f.rules.forEach(r => {
+            if (!r.disabled && r.interface && r.action === "jump" && m.nodes["chain:" + r.target] && !m.nodes["chain:" + r.target].missing) {
+                (bind[r.target] = bind[r.target] || new Set()).add(r.interface);
+            }
+        }));
+        Object.keys(bind).forEach(c => {
+            const ch = m.nodes["chain:" + c].info;
+            const live = ch.rules.filter(r => !r.disabled);
+            const total = live.length + 1;
+            bind[c].forEach(i => links.push({ a: "if:" + i, b: "chain:" + c, v: total / bind[c].size }));
+            const per = {};
+            live.forEach(r => (per[r.action] = (per[r.action] || 0) + 1));
+            per[ch.default] = (per[ch.default] || 0) + 1;
+            Object.keys(per).forEach(a => links.push({ a: "chain:" + c, b: "verdict:" + a, v: per[a] }));
+        });
+        const offloads = new Set();
+        m.F.filters.forEach(f => f.rules.forEach(r => {
+            if (!r.disabled && r.action === "offload" && m.nodes["ft:" + r.target] && !m.nodes["ft:" + r.target].missing) {
+                offloads.add(r.target);
+            }
+        }));
+        offloads.forEach(n => {
+            const ifs = m.nodes["ft:" + n].info.interfaces.filter(i => m.nodes["if:" + i]);
+            ifs.forEach(i => links.push({ a: "if:" + i, b: "ft:" + n, v: 1 }));
+            if (ifs.length) {
+                links.push({ a: "ft:" + n, b: "verdict:offload", v: ifs.length });
+            }
+        });
+        if (!links.length) {
+            const p = document.createElement("p");
+            p.className = "muted viz-empty";
+            p.textContent = "No filter rule jumps from an interface to a chain yet, so there is nothing to flow.";
+            return { el: p, legend: [] };
+        }
+        const colOf = id => (id.startsWith("if:") ? 0 : id.startsWith("verdict:") ? 2 : 1);
+        const cols = [[], [], []];
+        links.forEach(l => [l.a, l.b].forEach(id => {
+            if (!cols[colOf(id)].includes(id)) {
+                cols[colOf(id)].push(id);
+            }
+        }));
+        const val = {};
+        cols.forEach(c => c.forEach(id => {
+            const inn = links.filter(l => l.b === id).reduce((s, l) => s + l.v, 0);
+            const out = links.filter(l => l.a === id).reduce((s, l) => s + l.v, 0);
+            val[id] = Math.max(inn, out);
+        }));
+        const vorder = ["accept", "continue", "offload", "reject", "drop"];
+        cols[2].sort((a, b) => vorder.indexOf(a.slice(8)) - vorder.indexOf(b.slice(8)));
+        const W = 1140;
+        const H = Math.max(420, Math.max(cols[0].length, cols[1].length) * 46 + 60);
+        const k = Math.min.apply(null, cols.map(c => (H - 60 - GAP * (c.length - 1)) / c.reduce((s, id) => s + val[id], 0)));
+        const X = [170, W / 2 - NW / 2, W - 190];
+        const pos = {};
+        cols.forEach((c, ci) => {
+            const tot = c.reduce((s, id) => s + val[id] * k, 0) + GAP * (c.length - 1);
+            let y = (H - tot) / 2;
+            c.forEach(id => {
+                pos[id] = { x: X[ci], y: y, h: val[id] * k, oin: 0, oout: 0 };
+                y += val[id] * k + GAP;
+            });
+        });
+        const color = id => {
+            if (id.startsWith("if:")) {
+                return ifColor(m.nodes[id].info);
+            }
+            if (id.startsWith("verdict:")) {
+                return VCOL[id.slice(8)] || "var(--muted)";
+            }
+            return id.startsWith("ft:") ? "var(--info)" : "var(--accent)";
+        };
+        const svg = newSvg(W, H);
+        const gE = S("g", {}, svg);
+        const gN = S("g", {}, svg);
+        links.forEach(l => {
+            const A = pos[l.a], B = pos[l.b], h = l.v * k;
+            const x0 = A.x + NW, x1 = B.x, s0 = A.y + A.oout, t0 = B.y + B.oin, xm = (x0 + x1) / 2;
+            A.oout += h;
+            B.oin += h;
+            const d = `M${x0},${s0} C${xm},${s0} ${xm},${t0} ${x1},${t0} L${x1},${t0 + h} C${xm},${t0 + h} ${xm},${s0 + h} ${x0},${s0 + h} Z`;
+            S("path", { d: d, class: "band", style: `fill: ${colOf(l.b) === 2 ? color(l.b) : color(l.a)}`, "data-a": l.a, "data-b": l.b }, gE);
+        });
+        Object.keys(pos).forEach(id => {
+            const p = pos[id];
+            const g = S("g", { "data-node": id }, gN);
+            S("rect", { x: p.x, y: p.y, width: NW, height: Math.max(p.h, 2), rx: 2, style: `fill: ${color(id)}` }, g);
+            const ci = colOf(id), name = id.slice(id.indexOf(":") + 1), left = ci === 0, tx = left ? p.x - 8 : p.x + NW + 8;
+            const label = ci === 2 && name === "offload" ? "fast path" : name;
+            T(g, tx, p.y + p.h / 2 + 1, trunc(label, 22), ci === 1 ? "mono head halo" : "head halo", { "text-anchor": left ? "end" : "start" });
+            let sub;
+            if (ci === 2) {
+                sub = `${Math.round(val[id])} rule${Math.round(val[id]) === 1 ? "" : "s"}`;
+            } else if (ci === 1) {
+                sub = id.startsWith("ft:") ? "flowtable" : `${m.nodes[id].info.rules.filter(r => !r.disabled).length} rules + default`;
+            } else {
+                sub = ifLabel(m.nodes[id].info);
+            }
+            T(g, tx, p.y + p.h / 2 + 14, sub, "small muted halo", { "text-anchor": left ? "end" : "start" });
+        });
+        wireHighlight(svg, links.map(l => ({ a: l.a, b: l.b })), false);
+        return {
+            el: svg, svg: true, legend: [
+                ["box", "var(--ok)", "accept"], ["box", "var(--danger)", "drop"], ["box", "var(--warn)", "reject"], ["box", "var(--info)", "offloaded"],
+                ["text", "", "band width = number of rules (disabled ones left out), not traffic"],
+            ],
+        };
+    }
+
+    // ------------------------------------------------------------------
+    // Details panel
+    // ------------------------------------------------------------------
+    let model;
+    const panel = document.getElementById("viz-panel");
+    const link = (href, text) => (href ? `<a class="btn btn-sm" href="${esc(href)}">${esc(text)}</a>` : "");
+    function groupHref(g) {
+        const t = g.type.replace(/-group$/, "");
+        return URLS.group + "#" + (t === "address" || t === "network" ? `${model.fam}-${t}` : t);
+    }
+    function ruleRows(rules, chain) {
+        return `<table>${rules.map(r => {
+            const detail = chain
+                ? [hint(r), r.src ? "from " + endpointText(r.src) : "", r.dst ? "to " + endpointText(r.dst) : ""].filter(Boolean).join(" ")
+                : `${r.target}${r.interface ? ` · ${r.direction === "outbound" ? "out" : "in"} ${r.interface}` : ""}`;
+            return `<tr><td class="n">${esc(r.n)}</td><td>${act(r.action)}</td><td>${esc(r.description || "")}${r.disabled ? ' <span class="muted">(disabled)</span>' : ""}${r.log ? ' <span class="muted">log</span>' : ""}<br><span class="muted mono">${esc(detail)}</span></td></tr>`;
+        }).join("")}</table>`;
+    }
+    function blank() {
+        panel.innerHTML = `<div class="kind">Details</div><p class="muted">Hover anything to trace it. Click for details and a link to edit it.</p>`;
+    }
+    function showPanel(id) {
+        const n = model.nodes[id];
+        if (!n) {
+            if (id.startsWith("verdict:")) {
+                const a = id.slice(8);
+                panel.innerHTML = `<div class="kind">Outcome</div><h3>${esc(a === "offload" ? "fast path" : a)}</h3><p class="muted">Enabled chain rules whose action is ${esc(a)}, plus chain defaults, across the chains interfaces jump to.</p>`;
+            }
+            return;
+        }
+        const users = model.edges.filter(e => e.b === id && e.k !== "contain").map(e => model.nodes[e.a]).filter(Boolean);
+        const missing = what => `<p class="viz-warn">⚠ Referenced, but no ${what} by this name exists in this config.</p>`;
+        let h = "";
+        if (n.kind === "if") {
+            const i = n.info;
+            h = `<div class="kind">Interface · ${esc(ifLabel(i))}</div><h3 class="mono">${esc(i.name)}</h3><p class="muted">${esc(i.description || "")}</p>`;
+            if (i.known === false) {
+                h += `<p class="viz-warn">Rules or flowtables use this name, but it is not on the Interfaces page, so it has no type or colour.</p>`;
+            }
+            const rs = model.edges.filter(e => e.a === id && e.k === "bound").map(e => model.nodes[e.b]);
+            h += `<div class="sec">Filter rules</div><ul>${rs.map(r => `<li>${esc(r.info.hook)} ${esc(r.info.n)} → <span class="mono">${esc(r.info.target)}</span>${r.info.disabled ? " (disabled)" : ""}</li>`).join("") || '<li class="muted">none</li>'}</ul>`;
+            h += link(URLS.iface + "#if-" + (i.type || "unassigned"), "Open in Interfaces");
+        } else if (n.kind === "hook") {
+            h = `<div class="kind">Filter</div><h3>${esc(n.label)}</h3><p class="muted">${esc(n.info.description || "")}</p><div>default ${act(n.info.default)}</div>${ruleRows(n.info.rules, false)}${link(URLS.filter + "#" + model.fam + n.label, "Open in Filters")}`;
+        } else if (n.kind === "rule") {
+            const r = n.info;
+            h = `<div class="kind">Filter rule</div><h3>${esc(r.hook)} ${esc(r.n)}</h3><p>${esc(r.description || "")}</p><p>${act(r.action)} <span class="mono">${esc(r.target)}</span>${r.interface ? ` for ${r.direction === "outbound" ? "outbound" : "inbound"} <span class="mono">${esc(r.interface)}</span>` : ""}</p>${r.disabled ? '<p class="muted">Disabled: pushed with <span class="mono">disable</span>, so it matches nothing.</p>' : ""}${link(URLS.filter + "#" + model.fam + r.hook, "Open in Filters")}`;
+        } else if (n.kind === "chain") {
+            const c = n.info;
+            h = `<div class="kind">Chain</div><h3 class="mono">${esc(n.label)}</h3>`;
+            if (n.missing) {
+                h += missing("chain");
+            } else {
+                h += `<p class="muted">${esc(c.description || "")}</p><div>default ${act(c.default)}</div>`;
+                if (n.orphan) {
+                    h += `<p class="viz-warn">⚠ No filter rule jumps here, so it never sees traffic.</p>`;
+                } else if (c.extra_ref && !c.jumped_by.length) {
+                    h += `<p class="muted">Only extra config mentions this chain.</p>`;
+                } else {
+                    h += `<div class="sec">Reached from</div><ul>${c.jumped_by.map(j => `<li>${esc(j)}</li>`).join("")}</ul>`;
+                }
+                h += `<div class="sec">Rules</div>${ruleRows(c.rules, true)}${link(URLS.chain + "#" + model.fam + n.label, "Open in Chains")}`;
+            }
+        } else if (n.kind === "crule") {
+            const r = n.info;
+            h = `<div class="kind">Chain rule</div><h3><span class="mono">${esc(r.chain)}</span> ${esc(r.n)}</h3><p>${esc(r.description || "")}</p><p>${act(r.action)} <span class="mono">${esc(hint(r))}</span></p>`;
+            h += `<p class="muted">from ${esc(endpointText(r.src))}${r.sport ? " port " + esc(endpointText(r.sport)) : ""}<br>to ${esc(endpointText(r.dst))}${r.dport ? " port " + esc(endpointText(r.dport)) : ""}</p>`;
+            h += (r.disabled ? '<p class="muted">Disabled.</p>' : "") + link(URLS.chain + "#" + model.fam + r.chain, "Open in Chains");
+        } else if (n.kind === "group") {
+            const g = n.info;
+            h = `<div class="kind">Group · ${esc(g.type)}${g.shared ? " (shared by IPv4 and IPv6)" : ""}</div><h3 class="mono">${esc(n.label)}</h3>`;
+            if (n.missing) {
+                h += missing("group");
+            } else {
+                h += `<p class="muted">${esc(g.description || "")}</p><ul>${g.values.slice(0, 30).map(v => `<li class="mono">${esc(v)}</li>`).join("")}${g.values.length > 30 ? `<li class="muted">+${g.values.length - 30} more</li>` : ""}</ul>`;
+                if (n.orphan) {
+                    h += `<p class="viz-warn">⚠ No rule uses this group.</p>`;
+                } else if (g.used_by.length) {
+                    h += `<div class="sec">Used by</div><ul>${g.used_by.map(u => `<li><span class="mono">${esc(u.chain)}</span> rule ${esc(u.n)}</li>`).join("")}</ul>`;
+                } else if (g.used_elsewhere) {
+                    h += `<p class="muted">Used by ${model.fam === "ipv4" ? "IPv6" : "IPv4"} rules only.</p>`;
+                } else if (g.extra_ref) {
+                    h += `<p class="muted">Only extra config mentions this group.</p>`;
+                } else {
+                    h += `<p class="muted">Chain and filter rules cannot use this group type; extra config can.</p>`;
+                }
+                h += link(groupHref(g), "Open in Groups");
+            }
+        } else if (n.kind === "ft") {
+            const f = n.info;
+            h = `<div class="kind">Flowtable</div><h3 class="mono">${esc(n.label)}</h3>`;
+            if (n.missing) {
+                h += missing("flowtable");
+            } else {
+                h += `<p>Established flows between <span class="mono">${esc(f.interfaces.join(", "))}</span> skip the chains entirely.</p>`;
+                h += f.offloaded_by.length ? `<div class="sec">Offloaded by</div><ul>${f.offloaded_by.map(o => `<li>${esc(o)}</li>`).join("")}</ul>` : `<p class="viz-warn">⚠ No filter rule offloads to this flowtable.</p>`;
+                h += link(URLS.flowtable, "Open in Flowtables");
+            }
+        }
+        panel.innerHTML = h;
+    }
+    function showCell(src, dst, c) {
+        let h = `<div class="kind">${esc(src)} → ${esc(dst)}</div><h3>${VERDICT[c.verdict]}</h3>`;
+        if (c.chain) {
+            h += `<p class="muted">via ${esc(c.via)} → chain <span class="mono">${esc(c.chain)}</span></p>`;
+        }
+        if (c.services.length) {
+            h += `<div class="sec">Allowed</div><ul>${c.services.map(s => `<li>${esc(s)}</li>`).join("")}</ul>`;
+        }
+        if (c.exceptions.length) {
+            h += `<div class="sec">Dropped or rejected (for some traffic)</div><ul>${c.exceptions.map(s => `<li>${esc(s)}</li>`).join("")}</ul>`;
+        }
+        if (c.fast_path) {
+            h += `<p class="muted">⚡ Established flows are offloaded to flowtable <span class="mono">${esc(c.fast_path)}</span>.</p>`;
+        }
+        h += `<div class="sec">How this was worked out</div><ol>${c.why.map(w => `<li>${esc(w)}</li>`).join("")}</ol>`;
+        if (c.chain && model.nodes["chain:" + c.chain] && !model.nodes["chain:" + c.chain].missing) {
+            h += link(URLS.chain + "#" + model.fam + c.chain, "Open chain");
+        }
+        panel.innerHTML = h;
+    }
+
+    // ------------------------------------------------------------------
+    // Tabs, family, animation, export
+    // ------------------------------------------------------------------
+    const CAPS = {
+        flow: "What happens to a packet? Each interface into the filter hooks, the chain each rule jumps to, rule by rule, and the groups the rules use.",
+        map: "What depends on what? Chains nothing jumps to, groups no rule uses and names that are not defined stand out.",
+        zones: "Who can talk to whom? Each cell is worked out from the filter and chain rules. Click one to see how.",
+        sankey: "Where do the rules end up? Interfaces flow into the chains they jump to, then split by what each rule does.",
+    };
+    const VIEWS = { flow: viewFlow, map: viewMap, zones: viewZones, sankey: viewSankey };
+    const stage = document.getElementById("viz-stage");
+    const anim = document.getElementById("viz-anim");
+    const animWrap = anim ? anim.closest("label") : null;
+    const dl = document.getElementById("viz-download");
+    const famBtns = Array.from(document.querySelectorAll("[data-fam]"));
+    const tabs = Array.from(document.querySelectorAll(".viz-tabs [data-view]"));
+    let view = "flow";
+    let fam = MODEL.families.ipv4.empty && !MODEL.families.ipv6.empty ? "ipv6" : "ipv4";
+    const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (anim && reduce) {
+        anim.checked = false;
+    }
+
+    function legendHtml(items) {
+        return items.map(it => {
+            if (it[0] === "text") {
+                return `<span>${esc(it[2])}</span>`;
+            }
+            const style = it[0] === "box" ? `background:${it[1]}` : `border-color:${it[1]}`;
+            return `<span><i class="${it[0] === "box" ? "" : it[0]}" style="${style}"></i>${esc(it[2])}</span>`;
+        }).join("");
+    }
+    function applyAnim() {
+        const svg = stage.querySelector("svg");
+        if (!svg || !anim) {
+            return;
+        }
+        svg.classList.toggle("no-anim", !anim.checked);
+        if (svg.pauseAnimations) {
+            if (anim.checked) {
+                svg.unpauseAnimations();
+            } else {
+                svg.pauseAnimations();
+            }
+        }
+    }
+    function render() {
+        model = build(fam);
+        tabs.forEach(t => t.classList.toggle("active", t.dataset.view === view));
+        famBtns.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.fam === fam)));
+        stage.innerHTML = "";
+        let out;
+        if (model.F.empty) {
+            out = { el: document.createElement("p"), legend: [] };
+            out.el.className = "muted viz-empty";
+            out.el.textContent = `No ${fam === "ipv4" ? "IPv4" : "IPv6"} filters or chains in this config yet.`;
+        } else {
+            out = VIEWS[view](model);
+        }
+        stage.appendChild(out.el);
+        document.getElementById("viz-legend").innerHTML = legendHtml(out.legend);
+        document.getElementById("viz-cap").textContent = CAPS[view];
+        if (animWrap) {
+            animWrap.hidden = view !== "flow";
+        }
+        if (dl) {
+            dl.disabled = !out.svg;
+        }
+        blank();
+        applyAnim();
+        if (history.replaceState) {
+            history.replaceState(null, "", `#${view}-${fam}`);
+        }
+    }
+
+    // Standalone SVG: resolve the theme tokens into plain colours so the file
+    // looks the same outside the page.
+    const PROPS = ["fill", "fill-opacity", "stroke", "stroke-width", "stroke-dasharray", "opacity", "font-family", "font-size", "font-weight", "paint-order", "stroke-linejoin"];
+    function downloadSvg() {
+        const svg = stage.querySelector("svg");
+        if (!svg) {
+            return;
+        }
+        const clone = svg.cloneNode(true);
+        const src = svg.querySelectorAll("*");
+        const dst = clone.querySelectorAll("*");
+        src.forEach((el, i) => {
+            const cs = getComputedStyle(el);
+            dst[i].setAttribute("style", PROPS.map(p => `${p}:${cs.getPropertyValue(p)}`).join(";"));
+        });
+        clone.querySelectorAll(".dots").forEach(e => e.remove());
+        clone.querySelectorAll("[class]").forEach(e => e.removeAttribute("class"));
+        const bg = S("rect", { x: 0, y: 0, width: "100%", height: "100%", style: `fill:${getComputedStyle(stage).backgroundColor}` });
+        clone.insertBefore(bg, clone.firstChild);
+        clone.setAttribute("xmlns", NS);
+        const blob = new Blob([new XMLSerializer().serializeToString(clone)], { type: "image/svg+xml" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = `${root.dataset.firewall || "firewall"}-${view}-${fam}.svg`;
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => {
+            URL.revokeObjectURL(a.href);
+            a.remove();
+        }, 0);
+    }
+
+    tabs.forEach(t => t.addEventListener("click", () => {
+        view = t.dataset.view;
+        render();
+    }));
+    famBtns.forEach(b => b.addEventListener("click", () => {
+        fam = b.dataset.fam;
+        render();
+    }));
+    if (anim) {
+        anim.addEventListener("change", applyAnim);
+    }
+    if (dl) {
+        dl.addEventListener("click", downloadSvg);
+    }
+    const pr = document.getElementById("viz-print");
+    if (pr) {
+        pr.addEventListener("click", () => window.print());
+    }
+    document.addEventListener("keydown", ev => {
+        if (ev.key === "Escape") {
+            blank();
+        }
+    });
+
+    const m = /^#(flow|map|zones|sankey)(?:-(ipv4|ipv6))?$/.exec(location.hash);
+    if (m) {
+        view = m[1];
+        fam = m[2] || fam;
+    }
+    render();
+})();

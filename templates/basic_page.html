@@ -72,6 +72,7 @@
                 <a class="nav-item{% if ep.startswith('flowtable') %} active{% endif %}" href="{{ url_for('flowtable_view') }}">Flowtables</a>
                 <a class="nav-item{% if ep.startswith('chain') %} active{% endif %}" href="{{ url_for('chain_view') }}">Chains</a>
                 <a class="nav-item{% if ep.startswith('filter') %} active{% endif %}" href="{{ url_for('filter_view') }}">Filters</a>
+                <a class="nav-item{% if ep == 'visualize' %} active{% endif %}" href="{{ url_for('visualize') }}">Visualize</a>
                 <a class="nav-item{% if ep == 'configuration_extra_items' %} active{% endif %}" href="{{ url_for('configuration_extra_items') }}">Extra config</a>
                 <a class="nav-item{% if ep == 'configuration_release' %} active{% endif %}" href="{{ url_for('configuration_release') }}">VyOS release</a>
 
