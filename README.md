@@ -129,7 +129,7 @@ The import always creates a **new** configuration; it never changes an existing 
 
 A rule list tells you what each rule says; a picture tells you what the whole firewall does. **Build → Visualize** draws the selected configuration four ways, from the same data the push uses. It only reads the configuration: nothing on the page changes anything.
 
-![Visualize: packet flow, with packets in flight](./images/fw-gui_visualize.png)
+![Visualize: packet flow, with animated packets landing on chain rules](./images/fw-gui_visualize.gif)
 
 ### The four views
 
