@@ -210,3 +210,54 @@ def list_interfaces(session):
     logging.debug(f"Interface list: {interface_list}")
 
     return interface_list
+
+
+def apply_pulled_addresses(session, pulled):
+    """
+    Stores addresses read from the device on this config's interfaces.
+
+    Only interfaces the config already has are touched, and only their
+    addresses; an interface the device lacks keeps what it had.
+
+    Args:
+        session: Flask session (data_dir, firewall_name)
+        pulled (dict): name -> addresses, from
+            config_import.interface_addresses_from_output
+
+    Returns:
+        str: A summary for the push page's results block.
+    """
+    path = f"{session['data_dir']}/{session['firewall_name']}"
+    user_data = read_user_data_file(path) or {}
+    interfaces = user_data.get("interfaces") or []
+    changed, same, missing = [], [], []
+    for interface in interfaces:
+        name = interface.get("name")
+        if name not in pulled:
+            missing.append(name)
+            continue
+        addresses = pulled[name]
+        if (interface.get("addresses") or []) == addresses:
+            same.append(name)
+            continue
+        if addresses:
+            interface["addresses"] = addresses
+        else:
+            interface.pop("addresses", None)
+        changed.append(f"{name}: {' '.join(addresses) if addresses else '(none)'}")
+    if changed:
+        write_user_data_file(path, user_data)
+    device_only = sorted(set(pulled) - {i.get("name") for i in interfaces})
+
+    lines = [f"Interface addresses pulled from {session.get('hostname', 'the firewall')}.", ""]
+    lines += ["Updated:"] + [f"  {c}" for c in changed] if changed else ["No addresses changed."]
+    if same:
+        lines += ["", "Already up to date: " + ", ".join(same)]
+    if missing:
+        lines += ["", "Not on the firewall (left as they were): " + ", ".join(missing)]
+    if device_only:
+        lines += ["", "On the firewall but not in this config (add them on the Interfaces page): "
+                  + ", ".join(device_only)]
+    flash(f"Interface addresses pulled: {len(changed)} updated.", "success")
+    logging.info(f"Pulled interface addresses: {len(changed)} updated, {len(same)} unchanged.")
+    return "\n".join(lines)

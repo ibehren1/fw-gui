@@ -184,6 +184,57 @@ def _addresses(value):
     return out
 
 
+def walk_interfaces(tree):
+    """
+    Interfaces in an `interfaces` subtree of `show configuration json`.
+
+    Args:
+        tree (dict): The subtree (interface type -> name -> config), or None
+
+    Returns:
+        dict: name -> (description, addresses), in device order, VLAN
+            sub-interfaces (vif, vif-s, vif-c) included and loopback left out.
+            Nothing else is read, so keys and passwords never leave the tree.
+    """
+    found = {}
+
+    def add(name, cfg):
+        if _INTERFACE_NAME.match(name) and name not in found:
+            cfg = cfg if isinstance(cfg, dict) else {}
+            found[name] = (_text(cfg.get("description")) or "", _addresses(cfg.get("address")))
+
+    for itype, ifaces in (tree or {}).items():
+        if itype == "loopback" or not isinstance(ifaces, dict):
+            continue
+        for name, cfg in ifaces.items():
+            cfg = cfg if isinstance(cfg, dict) else {}
+            add(name, cfg)
+            for vid, vcfg in (cfg.get("vif") or {}).items():
+                add(f"{name}.{vid}", vcfg)
+            for svid, scfg in (cfg.get("vif-s") or {}).items():
+                add(f"{name}.{svid}", scfg)
+                for cvid, ccfg in ((scfg or {}).get("vif-c") or {}).items():
+                    add(f"{name}.{svid}.{cvid}", ccfg)
+    return found
+
+
+def interface_addresses_from_output(raw_text):
+    """
+    name -> addresses for every interface in `show configuration json` output.
+
+    Raises:
+        ConfigImportError: No JSON object, or no `interfaces` section in it.
+    """
+    start = raw_text.find("{")
+    try:
+        data, _ = json.JSONDecoder().raw_decode(raw_text[start:]) if start >= 0 else (None, 0)
+    except json.JSONDecodeError:
+        data = None
+    if not isinstance(data, dict) or not isinstance(data.get("interfaces"), dict):
+        raise ConfigImportError("The device output has no interfaces section.")
+    return {name: addresses for name, (_, addresses) in walk_interfaces(data["interfaces"]).items()}
+
+
 class _Builder:
     """Builds the document, recording every leaf it maps."""
 
@@ -489,26 +540,11 @@ class _Builder:
     # -- interfaces --------------------------------------------------------
 
     def interfaces(self, tree):
-        found = {}
+        found = walk_interfaces(tree)
 
         def add(name, cfg):
             if _INTERFACE_NAME.match(name) and name not in found:
-                cfg = cfg if isinstance(cfg, dict) else {}
-                desc = _text(cfg.get("description"))
-                found[name] = (desc or "", _addresses(cfg.get("address")))
-
-        for itype, ifaces in (tree or {}).items():
-            if itype == "loopback" or not isinstance(ifaces, dict):
-                continue
-            for name, cfg in ifaces.items():
-                cfg = cfg if isinstance(cfg, dict) else {}
-                add(name, cfg)
-                for vid, vcfg in (cfg.get("vif") or {}).items():
-                    add(f"{name}.{vid}", vcfg)
-                for svid, scfg in (cfg.get("vif-s") or {}).items():
-                    add(f"{name}.{svid}", scfg)
-                    for cvid, ccfg in ((scfg or {}).get("vif-c") or {}).items():
-                        add(f"{name}.{svid}.{cvid}", ccfg)
+                found[name] = ("", [])
 
         # Names the rules and flowtables use but the tree lacks (or no tree).
         for version in ("ipv4", "ipv6"):

@@ -136,8 +136,14 @@ from package.group_funtions import (
     delete_group_from_data,
     group_section_anchor,
 )
-from package.config_import import MAX_IMPORT_BYTES, ConfigImportError, import_config
+from package.config_import import (
+    MAX_IMPORT_BYTES,
+    ConfigImportError,
+    import_config,
+    interface_addresses_from_output,
+)
 from package.host_key_store import (
+    HostKeyMismatch,
     clear_pinned_key,
     get_pinned_fingerprint,
     pin_record,
@@ -154,6 +160,7 @@ from package.interface_functions import (
     CUSTOM_TYPE_COLORS,
     INTERFACE_TYPES,
     add_interface_to_data,
+    apply_pulled_addresses,
     delete_interface_from_data,
     list_interfaces,
 )
@@ -2097,6 +2104,8 @@ def configuration_push():
                 op_group_list = assemble_detail_list_of_groups(
                     session, flash_empty=False
                 )
+        elif request.form["action"] == "Pull Addresses":
+            message = _pull_interface_addresses(connection_string)
         elif request.form["action"] == "View Diffs":
             message = get_diffs_from_firewall(connection_string, session, merge_config)
         elif request.form["action"] == "Commit":
@@ -2695,6 +2704,33 @@ def _import_from_device(form):
         hostname=hostname, port=port, host_key=pin_record(hostname, port, host_key)
     )
     return doc, report
+
+
+def _pull_interface_addresses(connection_string):
+    """
+    Push page: read every interface's addresses from the firewall (the fixed
+    `show configuration json`, pinned host key enforced, output never logged)
+    and store them on this config's interfaces for Visualize.
+
+    Returns:
+        str: Summary, or the error, for the results block.
+    """
+    try:
+        raw = fetch_running_config(connection_string, session)
+        pulled = interface_addresses_from_output(raw)
+    except HostKeyMismatch as e:
+        logging.info(f" |--X {e}")
+        flash(str(e), "danger")
+        return f"Host key verification failed!\n{e}"
+    except ConfigImportError as e:
+        flash(str(e), "danger")
+        return str(e)
+    except Exception as e:
+        # Never echo the device output; the exception text is the error only.
+        logging.info(f"Pull addresses failed: {type(e).__name__}")
+        flash("Error connecting to host.  Inspect output and correct errors.", "danger")
+        return str(e)
+    return apply_pulled_addresses(session, pulled)
 
 
 def _import_from_text(form, files):

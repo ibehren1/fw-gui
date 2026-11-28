@@ -155,6 +155,16 @@
         </form>
     </div>
     
+    <!-- Interface addresses (for Visualize) -->
+    <div class="operational-section">
+        <h3 class="subsection-title">Interface Addresses</h3>
+        <form action="/configuration_push" method="post" class="operational-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <p class="section-description">Reads each interface's addresses from the firewall (<code>show configuration json</code>) and stores them on this configuration's interfaces, so <a href="{{ url_for('visualize') }}">Visualize</a> can tell which networks sit behind each one. Nothing on the firewall changes, and the addresses are never pushed.</p>
+            <button type="submit" name="action" value="Pull Addresses" class="btn btn-secondary" onclick="copyAuthCredentials(this.form)">Pull Addresses</button>
+        </form>
+    </div>
+
     <!-- Loading Spinner -->
     <div id="loading-spinner" class="loading-overlay" style="display: none;">
         <div class="loading-content">

@@ -363,15 +363,17 @@ def run_operational_command(connection_string, session, op_command):
 RUNNING_CONFIG_COMMAND = "show configuration json"
 
 
-def fetch_running_config(connection_string, session, host_key):
+def fetch_running_config(connection_string, session, host_key=None):
     """
-    Fetches the device's running configuration for the config import.
+    Fetches the device's running configuration (config import, Pull addresses).
 
     Args:
         connection_string (dict): Connection parameters, as for the push page
         session (dict): Session data; username for a stored SSH key
         host_key (paramiko.PKey): Key the device must present (probed by the
-            caller, pinned on the new config after a successful import)
+            caller, pinned on the new config after a successful import). None
+            enforces the selected config's pinned key, as a push does (used by
+            Pull addresses on the push page).
 
     Returns:
         str: `show configuration json` output.
