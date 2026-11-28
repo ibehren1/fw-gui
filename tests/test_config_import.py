@@ -356,6 +356,23 @@ class TestInterfaces:
         assert report["interfaces_from"] == "device"
         assert "SECRET" not in json.dumps(doc)
 
+    def test_addresses_are_kept(self):
+        doc, _ = _import({"group": {}}, {
+            "ethernet": {"eth0": {"address": "dhcp"},
+                         "eth1": {"address": ["10.1.0.1/24", "fd00:1::1/64", "junk"],
+                                  "vif": {"10": {"address": ["10.10.0.1/24"]}}}},
+            "pppoe": {"pppoe0": {"description": "ISP", "password": "SECRET"}},
+        })
+        assert doc["interfaces"] == [
+            {"name": "eth0", "description": "", "addresses": ["dhcp"]},
+            {"name": "eth1", "description": "", "addresses": ["10.1.0.1/24", "fd00:1::1/64"]},
+            {"name": "eth1.10", "description": "", "addresses": ["10.10.0.1/24"]},
+            {"name": "pppoe0", "description": "ISP"},
+        ]
+        assert "SECRET" not in json.dumps(doc)
+        # Display only: addresses never reach the generated configuration.
+        assert not any("10.1.0.1" in line for line in render_config(doc))
+
     def test_fallback_to_rule_references(self):
         doc, report = _import({"ipv4": {"input": {"filter": {
             "default-action": "accept", "description": "In",

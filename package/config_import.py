@@ -11,12 +11,14 @@
     extra-items line, so a push reproduces the device's configuration.
 
     The full configuration carries secrets (WireGuard private keys, password
-    hashes). Only the `firewall` subtree and the interface names and
-    descriptions are kept; nothing from the raw output is stored or logged.
+    hashes). Only the `firewall` subtree and the interface names,
+    descriptions and addresses are kept; nothing else from the raw output is
+    stored or logged.
 
     Pure functions only: no database, session or network access.
 """
 
+import ipaddress
 import json
 import re
 import shlex
@@ -160,6 +162,26 @@ def _as_list(value):
 
 def _text(value):
     return value if isinstance(value, str) else None
+
+
+def _addresses(value):
+    """
+    An interface's `address` leaf as a list: CIDR addresses and the dhcp /
+    dhcpv6 keywords, in device order. Used only to draw the Visualize zone
+    matrix; never rendered back into the configuration.
+    """
+    out = []
+    for v in _as_list(value) if value is not None else []:
+        v = v.strip()
+        if v.lower() in ("dhcp", "dhcpv6"):
+            out.append(v.lower())
+            continue
+        try:
+            ipaddress.ip_interface(v)
+        except ValueError:
+            continue
+        out.append(v)
+    return out
 
 
 class _Builder:
@@ -471,8 +493,9 @@ class _Builder:
 
         def add(name, cfg):
             if _INTERFACE_NAME.match(name) and name not in found:
-                desc = _text(cfg.get("description")) if isinstance(cfg, dict) else None
-                found[name] = desc or ""
+                cfg = cfg if isinstance(cfg, dict) else {}
+                desc = _text(cfg.get("description"))
+                found[name] = (desc or "", _addresses(cfg.get("address")))
 
         for itype, ifaces in (tree or {}).items():
             if itype == "loopback" or not isinstance(ifaces, dict):
@@ -498,9 +521,12 @@ class _Builder:
                 add(iface, {})
 
         if found:
-            self.doc["interfaces"] = [
-                {"name": name, "description": desc} for name, desc in found.items()
-            ]
+            self.doc["interfaces"] = []
+            for name, (desc, addresses) in found.items():
+                entry = {"name": name, "description": desc}
+                if addresses:
+                    entry["addresses"] = addresses
+                self.doc["interfaces"].append(entry)
 
     # -- all ---------------------------------------------------------------
 
