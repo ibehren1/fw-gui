@@ -45,7 +45,7 @@
     </div>
     <table class="grid">
         <thead>
-            <tr><th>Interface</th><th>Description</th><th class="row-actions"></th></tr>
+            <tr><th>Interface</th><th>Description</th><th>Addresses</th><th class="row-actions"></th></tr>
         </thead>
         <tbody>
             {% for interface in members %}
@@ -54,6 +54,7 @@
                     <span class="if-name">{{ ui.iftype(interface, bare=True, label=False) }}{{ interface.name }}{% if key == "custom" %} {{ ui.iftype(interface) }}{% endif %}</span>
                 </td>
                 <td class="desc">{% if interface.description %}{{ interface.description }}{% else %}<span class="muted">&ndash;</span>{% endif %}</td>
+                <td class="mono">{% if interface.addresses %}{{ interface.addresses|join(", ") }}{% else %}<span class="muted">&ndash;</span>{% endif %}</td>
                 <td class="row-actions">
                     <form action="/interface_add" method="post" class="edit-form">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -63,6 +64,7 @@
                         <input type="hidden" name="interface_type" value="{{ interface.type or '' }}">
                         <input type="hidden" name="type_label" value="{{ interface.type_label or '' }}">
                         <input type="hidden" name="type_color" value="{{ interface.type_color or '' }}">
+                        <input type="hidden" name="interface_addresses" value="{{ (interface.addresses or [])|join(' ') }}">
                         <button type="submit" class="ib" title="Edit interface">{{ ui.icon_edit() }}</button>
                     </form>
                     <form action="/interface_delete" method="post" class="delete-form">

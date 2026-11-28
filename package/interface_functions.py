@@ -5,7 +5,9 @@ This module provides functions for managing network interface data in a firewall
 It handles adding, deleting and listing interface configurations using a JSON-based data store.
 """
 
+import ipaddress
 import logging
+import re
 
 from flask import flash
 
@@ -52,6 +54,38 @@ def interface_type_fields(form):
     return {"type": "custom", "type_label": label, "type_color": color}
 
 
+# Address keywords VyOS accepts in place of a static address.
+DYNAMIC_ADDRESS_KEYWORDS = ("dhcp", "dhcpv6")
+
+
+def interface_address_fields(text):
+    """
+    Parses the posted Addresses field: CIDR addresses (10.1.0.1/24) and the
+    dhcp / dhcpv6 keywords, separated by spaces, commas or new lines.
+
+    Display only, like the type: used by the Visualize zone matrix and never
+    written to the generated VyOS configuration.
+
+    Returns:
+        tuple: (addresses kept, in order and without repeats; values dropped)
+    """
+    kept, dropped = [], []
+    for value in re.split(r"[\s,]+", text or ""):
+        if not value:
+            continue
+        if value.lower() in DYNAMIC_ADDRESS_KEYWORDS:
+            value = value.lower()
+        else:
+            try:
+                ipaddress.ip_interface(value)
+            except ValueError:
+                dropped.append(value)
+                continue
+        if value not in kept:
+            kept.append(value)
+    return kept, dropped
+
+
 def add_interface_to_data(session, request):
     """
     Adds a new interface configuration to the user's data file.
@@ -81,15 +115,28 @@ def add_interface_to_data(session, request):
     if "interfaces" not in user_data:
         user_data["interfaces"] = []
 
+    previous = {}
     for interface in interface_list:
         if interface["name"] != interface_name:
             user_data["interfaces"].append(interface)
+        else:
+            previous = interface
 
     # Assign values into data structure
     new_interface = {}
     new_interface["name"] = interface_name
     new_interface["description"] = interface_desc
     new_interface.update(interface_type_fields(request.form))
+    # A form without the field (posted from a page older than the field)
+    # keeps the stored addresses rather than wiping them.
+    if "interface_addresses" in request.form:
+        addresses, dropped = interface_address_fields(request.form["interface_addresses"])
+        if dropped:
+            flash(f"Not an address, so not saved: {', '.join(dropped)}", "warning")
+    else:
+        addresses = previous.get("addresses") or []
+    if addresses:
+        new_interface["addresses"] = addresses
     user_data["interfaces"].append(new_interface)
 
     # Write user_data to file

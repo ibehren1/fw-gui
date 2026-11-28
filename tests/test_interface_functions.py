@@ -166,3 +166,36 @@ def test_re_adding_interface_without_type_clears_it(app, mock_session, mock_user
         add_interface_to_data(mock_session, _req({"interface_name": "eth0", "interface_desc": ""}))
     stored = next(i for i in mock_user_data["interfaces"] if i["name"] == "eth0")
     assert "type" not in stored
+
+
+# --- addresses (display only, for Visualize) ----------------------------------
+
+from package.interface_functions import interface_address_fields  # noqa: E402
+
+
+def _post(app, mock_session, fields):
+    with app.test_request_context():
+        add_interface_to_data(mock_session, type("Request", (), {"form": ImmutableMultiDict(fields)}))
+        return {i["name"]: i for i in list_interfaces(mock_session)}
+
+
+def test_interface_address_fields():
+    assert interface_address_fields("10.1.0.1/24, fd00::1/64\nDHCP 10.1.0.1/24 junk") == (
+        ["10.1.0.1/24", "fd00::1/64", "dhcp"], ["junk"])
+    assert interface_address_fields("") == ([], [])
+
+
+def test_addresses_saved_and_bad_values_dropped(app, mock_session, mock_user_data):
+    ifs = _post(app, mock_session, [("interface_name", "eth0"), ("interface_desc", "Main"),
+                                    ("interface_addresses", "10.0.0.1/24 nope")])
+    assert ifs["eth0"]["addresses"] == ["10.0.0.1/24"]
+    # Clearing the field removes them.
+    ifs = _post(app, mock_session, [("interface_name", "eth0"), ("interface_desc", "Main"),
+                                    ("interface_addresses", "")])
+    assert "addresses" not in ifs["eth0"]
+
+
+def test_form_without_the_field_keeps_stored_addresses(app, mock_session, mock_user_data):
+    mock_user_data["interfaces"][0]["addresses"] = ["10.0.0.1/24"]
+    ifs = _post(app, mock_session, [("interface_name", "eth0"), ("interface_desc", "Renamed")])
+    assert ifs["eth0"]["addresses"] == ["10.0.0.1/24"] and ifs["eth0"]["description"] == "Renamed"

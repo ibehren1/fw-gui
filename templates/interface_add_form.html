@@ -40,6 +40,14 @@
             </div>
             
             <div class="form-group">
+                <label for="interface_addresses" class="form-label">Addresses</label>
+                <input type="text" name="interface_addresses" id="interface_addresses" class="form-input mono"
+                       value="{{ rule_detail.interface_addresses if rule_detail.interface_addresses else '' }}"
+                       placeholder="e.g., 10.1.0.1/24 fd00:1::1/64 (or dhcp, dhcpv6)">
+                <small class="form-help">Optional. The interface's own addresses with prefix length, separated by spaces. Used by Visualize to work out which networks sit behind this interface. Not part of the VyOS configuration; Import and Pull addresses on the push page fill it in.</small>
+            </div>
+
+            <div class="form-group">
                 <span class="form-label">Interface Type</span>
                 {% set current = rule_detail.interface_type or "" %}
                 <div class="radio-group">
