@@ -1,0 +1,230 @@
+"""
+Tests for the Visualize page model.
+
+Covers: build_model (filters/chains in drawing and rule order, group refs,
+        orphan chains and groups, shared groups, extra-item mentions,
+        interfaces only rules mention), zone_matrix verdicts, rule_label
+"""
+
+from package.visualize_functions import build_model, rule_label
+
+
+def _jump(n, chain, iface, direction="inbound", **extra):
+    return n, dict({"action": "jump", "fw_chain": chain, "interface": iface,
+                    "direction": direction, "description": f"to {chain}"}, **extra)
+
+
+def _filter(default, *rules):
+    return {"description": "", "default-action": default, "log": False,
+            "rule-order": [n for n, _ in rules], "rules": dict(rules)}
+
+
+def _chain(default, *rules):
+    c = {"default": {"description": "", "default_action": default, "default_logging": False},
+         "rule-order": [n for n, _ in rules]}
+    c.update(dict(rules))
+    return c
+
+
+def _cr(n, action, description="", **fields):
+    return n, dict({"action": action, "description": description, "protocol": ""}, **fields)
+
+
+def _doc():
+    return {
+        "interfaces": [
+            {"name": "eth1", "description": "LAN", "type": "lan"},
+            {"name": "eth2", "description": "DMZ", "type": "dmz"},
+            {"name": "pppoe0", "description": "Internet", "type": "public_wan"},
+        ],
+        "flowtables": [{"name": "FT0", "description": "", "interfaces": ["pppoe0", "eth1"]}],
+        "extra-items": ["set firewall ipv4 name LEGACY rule 1 action accept"],
+        "ipv4": {
+            "groups": {
+                "MGMT": {"group_desc": "", "group_type": "address-group", "group_value": ["10.1.0.10"]},
+                "LAN_NETS": {"group_desc": "", "group_type": "network-group", "group_value": ["10.1.0.0/24"]},
+                "WEB_PORTS": {"group_desc": "", "group_type": "port-group", "group_value": ["80", "443"]},
+                "V6ONLY_PORTS": {"group_desc": "", "group_type": "port-group", "group_value": ["546"]},
+                "OLD": {"group_desc": "", "group_type": "address-group", "group_value": ["10.1.0.50", ""]},
+                "IFS": {"group_desc": "", "group_type": "interface-group", "group_value": ["eth1"]},
+            },
+            "filters": {
+                "input": _filter("drop", _jump("10", "WAN_LOCAL", "pppoe0")),
+                "forward": _filter(
+                    "drop",
+                    ("5", {"action": "offload", "fw_chain": "FT0", "description": ""}),
+                    _jump("10", "WAN_IN", "pppoe0"),
+                    _jump("20", "LAN_IN", "eth1"),
+                    _jump("30", "DMZ_IN", "eth2"),
+                    _jump("40", "WAN_IN", "eth2", rule_disable=True),
+                ),
+            },
+            "chains": {
+                "WAN_IN": _chain(
+                    "drop",
+                    _cr("10", "accept", "Replies", state_est=True, state_rel=True),
+                    _cr("20", "drop", "Invalid", state_inv=True),
+                    _cr("30", "accept", "Web", protocol="tcp",
+                        dest_port_type="port_group", dest_port="WEB_PORTS"),
+                ),
+                "WAN_LOCAL": _chain(
+                    "drop",
+                    _cr("10", "accept", "Replies", state_est=True, state_rel=True),
+                    _cr("20", "accept", "SSH", protocol="tcp", dest_port_type="port",
+                        dest_port="22", source_address_type="address_group", source_address="MGMT"),
+                ),
+                "LAN_IN": _chain("accept", _cr("10", "drop", "Invalid", state_inv=True)),
+                "DMZ_IN": _chain(
+                    "drop",
+                    _cr("10", "accept", "Replies", state_est=True, state_rel=True),
+                    _cr("20", "drop", "No DMZ to LAN", dest_address_type="network_group",
+                        dest_address="LAN_NETS"),
+                    _cr("30", "accept", "", protocol="tcp", dest_port_type="port", dest_port="443"),
+                    _cr("40", "drop", "Everything", rule_disable=True),
+                ),
+                "ORPHAN": _chain("drop", _cr("10", "accept", "x")),
+                "LEGACY": _chain("drop"),
+            },
+        },
+        "ipv6": {
+            "groups": {
+                "MGMT": {"group_desc": "", "group_type": "address-group", "group_value": ["fd00::10"]},
+            },
+            "chains": {
+                "WAN6_LOCAL": _chain("drop", _cr("10", "accept", "DHCPv6", protocol="udp",
+                                                 dest_port_type="port_group", dest_port="V6ONLY_PORTS")),
+            },
+        },
+    }
+
+
+def _by(items, name, key="name"):
+    return next(i for i in items if i[key] == name)
+
+
+def test_filters_in_drawing_and_rule_order():
+    fam = build_model(_doc())["families"]["ipv4"]
+    assert [f["hook"] for f in fam["filters"]] == ["forward", "input"]
+    fwd = fam["filters"][0]
+    assert [r["n"] for r in fwd["rules"]] == ["5", "10", "20", "30", "40"]
+    assert fwd["rules"][0] == {"n": "5", "action": "offload", "target": "FT0", "interface": "",
+                               "direction": "", "description": "", "disabled": False, "log": False}
+    assert fwd["rules"][4]["disabled"] is True
+
+
+def test_chain_rules_endpoints_and_jumps():
+    fam = build_model(_doc())["families"]["ipv4"]
+    wl = _by(fam["chains"], "WAN_LOCAL")
+    ssh = wl["rules"][1]
+    assert ssh["src"] == {"kind": "group", "value": "MGMT", "group_type": "address-group"}
+    assert ssh["dport"] == {"kind": "port", "value": "22"}
+    assert wl["rules"][0]["states"] == ["est", "rel"]
+    assert wl["jumped_by"] == ["input 10"]
+    assert _by(fam["chains"], "WAN_IN")["jumped_by"] == ["forward 10", "forward 40"]
+
+
+def test_orphans_allow_for_extra_items():
+    fam = build_model(_doc())["families"]["ipv4"]
+    assert _by(fam["chains"], "ORPHAN")["orphan"] is True
+    legacy = _by(fam["chains"], "LEGACY")
+    assert legacy["orphan"] is False and legacy["extra_ref"] is True
+    assert _by(fam["chains"], "WAN_IN")["orphan"] is False
+
+
+def test_group_usage_orphans_and_sharing():
+    model = build_model(_doc())
+    v4, v6 = model["families"]["ipv4"], model["families"]["ipv6"]
+    assert _by(v4["groups"], "OLD")["orphan"] is True
+    assert _by(v4["groups"], "OLD")["values"] == ["10.1.0.50"]
+    assert _by(v4["groups"], "MGMT")["used_by"] == [{"chain": "WAN_LOCAL", "n": "20"}]
+    # Interface groups cannot be referenced by modelled rules: never "unused".
+    assert _by(v4["groups"], "IFS")["orphan"] is False
+    # A port group only IPv6 uses is not unused under IPv4, and shows under IPv6.
+    v6only = _by(v4["groups"], "V6ONLY_PORTS")
+    assert v6only["orphan"] is False and v6only["used_elsewhere"] is True and v6only["used_by"] == []
+    assert _by(v6["groups"], "V6ONLY_PORTS")["shared"] is True
+    # Shared groups IPv6 does not use stay out of the IPv6 picture.
+    assert "WEB_PORTS" not in [g["name"] for g in v6["groups"]]
+    # Per-family address groups: the IPv6 MGMT is its own (unused) group.
+    assert _by(v6["groups"], "MGMT")["orphan"] is True
+
+
+def test_interfaces_include_names_only_rules_mention():
+    doc = _doc()
+    doc["ipv4"]["filters"]["input"]["rules"]["10"]["interface"] = "wg0"
+    names = [(i["name"], i["known"]) for i in build_model(doc)["interfaces"]]
+    assert names == [("eth1", True), ("eth2", True), ("pppoe0", True), ("wg0", False)]
+
+
+def test_zone_matrix_verdicts():
+    z = build_model(_doc())["families"]["ipv4"]["zones"]
+    assert z["sources"] == ["eth1", "eth2", "pppoe0", "router"]
+    c = z["cells"]
+    assert "eth1>eth1" not in c
+    # WAN to LAN: replies plus a port-limited accept.
+    assert c["pppoe0>eth1"]["verdict"] == "limited"
+    assert c["pppoe0>eth1"]["services"] == ["Web"]
+    assert c["pppoe0>eth1"]["chain"] == "WAN_IN" and c["pppoe0>eth1"]["via"] == "forward 10"
+    # LAN chain defaults to accept.
+    assert c["eth1>pppoe0"]["verdict"] == "open"
+    # DMZ: a destination-limited drop is an exception, the unnamed accept gets a label,
+    # and the disabled catch-all is skipped.
+    dmz = c["eth2>eth1"]
+    assert dmz["verdict"] == "limited"
+    assert dmz["services"] == ["tcp port 443"] and dmz["exceptions"] == ["No DMZ to LAN"]
+    # Nothing on the input hook for eth2: input default drop.
+    assert c["eth2>router"]["verdict"] == "blocked" and c["eth2>router"]["chain"] is None
+    assert c["pppoe0>router"]["verdict"] == "limited" and c["pppoe0>router"]["services"] == ["SSH"]
+    # No output filter at all: open.
+    assert c["router>eth1"]["verdict"] == "open"
+    # Flowtable fast path between its interfaces only.
+    assert c["pppoe0>eth1"]["fast_path"] == "FT0" and c["eth1>pppoe0"]["fast_path"] == "FT0"
+    assert c["eth2>eth1"]["fast_path"] is None
+
+
+def test_zone_matrix_replies_only_and_outbound_rules():
+    doc = _doc()
+    doc["ipv4"]["chains"]["WAN_IN"] = _chain(
+        "drop", _cr("10", "accept", "Replies", state_est=True, state_rel=True))
+    # An outbound rule ahead of the inbound ones catches traffic to eth2 first.
+    fwd = doc["ipv4"]["filters"]["forward"]
+    fwd["rules"]["1"] = _jump("1", "LAN_IN", "eth2", "outbound")[1]
+    fwd["rule-order"].insert(0, "1")
+    c = build_model(doc)["families"]["ipv4"]["zones"]["cells"]
+    assert c["pppoe0>eth1"]["verdict"] == "replies"
+    assert c["pppoe0>eth2"]["chain"] == "LAN_IN" and c["pppoe0>eth2"]["verdict"] == "open"
+
+
+def test_zone_matrix_unknown_chain_and_catch_all():
+    doc = _doc()
+    doc["ipv4"]["filters"]["forward"]["rules"]["20"]["fw_chain"] = "MISSING"
+    doc["ipv4"]["chains"]["WAN_IN"]["rules"] = None
+    doc["ipv4"]["chains"]["WAN_IN"]["15"] = {"action": "reject", "description": "Rest"}
+    doc["ipv4"]["chains"]["WAN_IN"]["rule-order"] = ["10", "15", "30"]
+    c = build_model(doc)["families"]["ipv4"]["zones"]["cells"]
+    assert c["eth1>pppoe0"]["verdict"] == "unknown"
+    # The unlimited reject decides before rule 30's accept.
+    assert c["pppoe0>eth1"]["verdict"] == "replies" and c["pppoe0>eth1"]["services"] == []
+
+
+def test_empty_and_partial_documents():
+    model = build_model({})
+    assert model["interfaces"] == [] and model["flowtables"] == []
+    assert model["families"]["ipv4"]["empty"] is True
+    assert model["families"]["ipv4"]["zones"]["cells"] == {}
+    # A filter with no rules dict and a chain with a dangling rule-order entry.
+    doc = {"ipv4": {"filters": {"forward": {"default-action": "accept"}},
+                    "chains": {"C": {"rule-order": ["10", "20"], "10": {"action": "accept"}}}}}
+    fam = build_model(doc)["families"]["ipv4"]
+    assert fam["filters"][0]["rules"] == []
+    assert [r["n"] for r in fam["chains"][0]["rules"]] == ["10"]
+    assert fam["chains"][0]["default"] == "drop"
+    assert build_model(None)["families"]["ipv6"]["empty"] is True
+
+
+def test_rule_label_falls_back_to_match():
+    r = {"n": "7", "description": "", "protocol": "udp", "dport": {"kind": "group", "value": "DNS"},
+         "src": {"kind": "address", "value": "10.0.0.1"}, "dst": None}
+    assert rule_label(r) == "udp @DNS from 10.0.0.1"
+    assert rule_label({"n": "7", "description": "", "protocol": "", "dport": None,
+                       "src": None, "dst": None}) == "rule 7"
