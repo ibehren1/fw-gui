@@ -809,69 +809,117 @@
     // B. Reference map: entities only, in fixed columns
     // ------------------------------------------------------------------
     function viewMap(m) {
-        const nodes = Object.values(m.nodes).filter(n => ["if", "hook", "chain", "group", "ft"].includes(n.kind));
+        // Mirrored like the packet flow: outbound groups | outbound chains |
+        // outbound filters | INTERFACES | inbound filters, flowtables |
+        // inbound chains | inbound groups. A rule is outbound when it matches
+        // an outbound interface or sits on the output hook. A filter, chain
+        // or group used from both sides is drawn on both; both copies light
+        // up together. Without outbound rules only the right half is drawn.
+        const sideOfRule = r => (r.hook === "output" || r.direction === "outbound" ? "L" : "R");
+        const hasL = m.F.filters.some(f => f.rules.some(r => sideOfRule(Object.assign({ hook: f.hook }, r)) === "L"));
+        const side = r => (hasL ? sideOfRule(r) : "R");
+        const DK = (s, id) => (id.startsWith("if:") ? id : s + "|" + id);
+
+        // Entity edges between drawn copies, merged per pair: rule numbers
+        // collect on jump / offload edges.
         const ent = new Map();
-        m.edges.forEach(e => {
-            let a, b, lab = "";
-            if (e.k === "bound") {
-                a = e.a;
-                b = "hook:" + m.nodes[e.b].info.hook;
-            } else if (e.k === "jump" || e.k === "offload") {
-                a = "hook:" + m.nodes[e.a].info.hook;
-                b = e.b;
-                lab = String(m.nodes[e.a].info.n);
-            } else if (e.k === "uses") {
-                a = "chain:" + m.nodes[e.a].info.chain;
-                b = e.b;
-            } else {
-                return;
-            }
-            const key = `${a}|${b}|${e.k}`;
+        const link = (a, b, k, s, lab, dis) => {
+            const key = `${a}|${b}|${k}`;
             if (!ent.has(key)) {
-                ent.set(key, { a: a, b: b, k: e.k, labs: [], dis: true });
+                ent.set(key, { a: a, b: b, k: k, side: s, labs: [], dis: true });
             }
             const E = ent.get(key);
             if (lab) {
                 E.labs.push(lab);
             }
-            if (!e.dis) {
+            if (!dis) {
                 E.dis = false;
             }
+        };
+        const chainSides = {};
+        m.edges.forEach(e => {
+            if (e.k === "bound") {
+                const r = m.nodes[e.b].info, s = side(r);
+                link(e.a, DK(s, "hook:" + r.hook), "bound", s, "", e.dis);
+            } else if (e.k === "jump" || e.k === "offload") {
+                const r = m.nodes[e.a].info, s = side(r);
+                link(DK(s, "hook:" + r.hook), DK(s, e.b), e.k, s, String(r.n), e.dis);
+                (chainSides[e.b] = chainSides[e.b] || new Set()).add(s);
+            }
         });
-        nodes.filter(n => n.kind === "ft").forEach(n => n.info.interfaces.forEach(i => {
+        m.edges.forEach(e => {
+            if (e.k === "uses") {
+                const cid = "chain:" + m.nodes[e.a].info.chain;
+                (chainSides[cid] || new Set(["R"])).forEach(s => link(DK(s, cid), DK(s, e.b), "uses", s, "", e.dis));
+            }
+        });
+        Object.values(m.nodes).filter(n => n.kind === "ft").forEach(n => n.info.interfaces.forEach(i => {
             if (m.nodes["if:" + i]) {
-                ent.set(`ft|${n.id}|${i}`, { a: n.id, b: "if:" + i, k: "ft", labs: [], dis: false });
+                link(DK("R", n.id), "if:" + i, "ft", "R", "", false);
             }
         }));
         const edges = Array.from(ent.values());
 
-        // Fixed columns, so nothing can be drawn over anything else: interfaces |
-        // filter hooks, then flowtables | chains | groups. Every node gets its
-        // own row slot; rows are ordered by the average height of each node's
-        // neighbours (a few barycentre sweeps) to keep lines short and crossings
-        // few. Edges are curves between columns.
-        const COL = { if: 0, hook: 1, ft: 1, chain: 2, group: 3 };
+        // Drawn nodes: every edge end, plus whatever nothing links (orphans,
+        // unused groups, rule-less hooks) on the right -- the output hook on
+        // the left when there is a left.
+        const dn = {};
+        const addDn = key => {
+            if (dn[key]) {
+                return;
+            }
+            const s = key.startsWith("L|") ? "L" : key.startsWith("R|") ? "R" : "";
+            const id = s ? key.slice(2) : key;
+            dn[key] = { key: key, id: id, side: s, n: m.nodes[id] };
+        };
+        edges.forEach(e => {
+            addDn(e.a);
+            addDn(e.b);
+        });
+        Object.values(m.nodes).forEach(n => {
+            if (!["if", "hook", "chain", "group", "ft"].includes(n.kind)) {
+                return;
+            }
+            if (n.kind === "if") {
+                addDn(n.id);
+            } else if (!Object.values(dn).some(d => d.id === n.id)) {
+                addDn((hasL && n.id === "hook:output" ? "L|" : "R|") + n.id);
+            }
+        });
+        const nodes = Object.values(dn).filter(d => d.n);
+
+        const COLS = hasL ? ["grpL", "chainL", "hookL", "if", "hookR", "chainR", "grpR"] : ["if", "hookR", "chainR", "grpR"];
+        const colName = d => (d.n.kind === "if" ? "if" : (d.n.kind === "group" ? "grp" : d.n.kind === "chain" ? "chain" : "hook") + d.side);
         const H_OF = { if: 34, hook: 34, ft: 40, chain: 32, group: 28 };
         const MAXCH = { if: 16, hook: 10, ft: 12, chain: 24, group: 24 };
-        const SLOT = 66, TOP = 36, GAPX = 150, LEFT = 24;
-        const labelOf = n => trunc(n.label, MAXCH[n.kind]);
-        const widthOf = n => Math.max(n.kind === "hook" ? 100 : n.kind === "ft" ? 84 : 96, labelOf(n).length * 7.4 + (n.kind === "ft" ? 40 : 28));
-        const cols = [[], [], [], []];
+        const SLOT = 66, TOP = 36, GAPX = 130, LEFT = 24;
+        const labelOf = d => trunc(d.n.label, MAXCH[d.n.kind]);
+        const widthOf = d => Math.max(d.n.kind === "hook" ? 100 : d.n.kind === "ft" ? 84 : 96, labelOf(d).length * 7.4 + (d.n.kind === "ft" ? 40 : 28));
+        const cols = COLS.map(() => []);
+        const ci = {};
+        COLS.forEach((c, i) => (ci[c] = i));
+        nodes.forEach(d => cols[ci[colName(d)]].push(d));
+
+        // Starting order as the other views list things, then barycentre sweeps.
         const HOOK_RANK = { forward: 0, input: 1, output: 2 };
-        nodes.forEach(n => cols[COL[n.kind]].push(n));
-        // Starting order: as the other views list them.
         const firstUse = {};
         edges.forEach((e, i) => {
             if (!(e.b in firstUse)) {
                 firstUse[e.b] = i;
             }
         });
-        cols[0].sort((a, b) => MODEL.interfaces.findIndex(i => i.name === a.label) - MODEL.interfaces.findIndex(i => i.name === b.label));
-        cols[1].sort((a, b) => (a.kind === b.kind ? (HOOK_RANK[a.label] ?? 9) - (HOOK_RANK[b.label] ?? 9) || a.label.localeCompare(b.label) : a.kind === "hook" ? -1 : 1));
-        [2, 3].forEach(c => cols[c].sort((a, b) => (firstUse[a.id] ?? 1e6) - (firstUse[b.id] ?? 1e6) || a.label.localeCompare(b.label)));
-
+        cols.forEach((col, c) => {
+            const name = COLS[c];
+            if (name === "if") {
+                col.sort((a, b) => MODEL.interfaces.findIndex(i => i.name === a.n.label) - MODEL.interfaces.findIndex(i => i.name === b.n.label));
+            } else if (name.startsWith("hook")) {
+                col.sort((a, b) => (a.n.kind === b.n.kind ? (HOOK_RANK[a.n.label] ?? 9) - (HOOK_RANK[b.n.label] ?? 9) || a.n.label.localeCompare(b.n.label) : a.n.kind === "hook" ? -1 : 1));
+            } else {
+                col.sort((a, b) => (firstUse[a.key] ?? 1e6) - (firstUse[b.key] ?? 1e6) || a.n.label.localeCompare(b.n.label));
+            }
+        });
         const nbrs = {};
-        nodes.forEach(n => (nbrs[n.id] = []));
+        nodes.forEach(d => (nbrs[d.key] = []));
         edges.forEach(e => {
             if (nbrs[e.a] && nbrs[e.b]) {
                 nbrs[e.a].push(e.b);
@@ -881,42 +929,50 @@
         const Y = {};
         const lay = col => {
             let y = TOP;
-            col.forEach(n => {
-                Y[n.id] = Math.max(Y[n.id] === undefined ? y : Y[n.id], y);
-                y = Y[n.id] + SLOT;
+            col.forEach(d => {
+                Y[d.key] = Math.max(Y[d.key] === undefined ? y : Y[d.key], y);
+                y = Y[d.key] + SLOT;
             });
         };
-        cols.forEach(col => col.forEach((n, i) => (Y[n.id] = TOP + i * SLOT)));
-        for (let sweep = 0; sweep < 6; sweep++) {
-            [0, 2, 3, 1].forEach(c => {
-                const want = {};
-                cols[c].forEach((n, i) => {
-                    const ys = nbrs[n.id].filter(id => COL[m.nodes[id].kind] !== c).map(id => Y[id]);
-                    // Orphans, missing names and anything with no outside
-                    // neighbour sink to the bottom of their column.
-                    want[n.id] = ys.length && !n.orphan && !n.missing ? ys.reduce((a, b) => a + b, 0) / ys.length : 1e6 + i;
-                });
-                // Hooks keep forward / input / output order; flowtables follow them.
-                if (c !== 1) {
-                    cols[c].sort((a, b) => want[a.id] - want[b.id]);
+        cols.forEach(col => col.forEach((d, i) => (Y[d.key] = TOP + i * SLOT)));
+        // Sweep outward from the interfaces, then back.
+        const mid = ci.if;
+        const sweepOrder = [];
+        for (let k = 1; k < COLS.length; k++) {
+            [mid + k, mid - k].forEach(c => {
+                if (c >= 0 && c < COLS.length) {
+                    sweepOrder.push(c);
                 }
-                cols[c].forEach(n => (Y[n.id] = want[n.id] > 1e5 ? undefined : want[n.id]));
+            });
+        }
+        sweepOrder.push(mid);
+        for (let sweep = 0; sweep < 6; sweep++) {
+            sweepOrder.forEach(c => {
+                const want = {};
+                cols[c].forEach((d, i) => {
+                    const ys = nbrs[d.key].filter(k => ci[colName(dn[k])] !== c).map(k => Y[k]);
+                    // Orphans, missing names and anything unlinked sink to the bottom.
+                    want[d.key] = ys.length && !d.n.orphan && !d.n.missing ? ys.reduce((a, b) => a + b, 0) / ys.length : 1e6 + i;
+                });
+                if (!COLS[c].startsWith("hook")) {
+                    cols[c].sort((a, b) => want[a.key] - want[b.key]);
+                }
+                cols[c].forEach(d => (Y[d.key] = want[d.key] > 1e5 ? undefined : want[d.key]));
                 lay(cols[c]);
             });
         }
-        // Pull every column up to the top, then centre each against the
-        // tallest so short columns do not cluster at the top.
+        // Up to the top, then each column centred against the tallest.
         cols.forEach(col => {
             if (col.length) {
-                const lift = Y[col[0].id] - TOP;
-                col.forEach(n => (Y[n.id] -= lift));
+                const lift = Y[col[0].key] - TOP;
+                col.forEach(d => (Y[d.key] -= lift));
             }
         });
-        const span = col => (col.length ? Y[col[col.length - 1].id] - Y[col[0].id] : 0);
+        const span = col => (col.length ? Y[col[col.length - 1].key] - Y[col[0].key] : 0);
         const tallestSpan = Math.max(...cols.map(span));
         cols.forEach(col => {
             const down = Math.round((tallestSpan - span(col)) / 2);
-            col.forEach(n => (Y[n.id] += down));
+            col.forEach(d => (Y[d.key] += down));
         });
         const colW = cols.map(col => Math.max(0, ...col.map(widthOf)));
         const colX = [];
@@ -926,57 +982,58 @@
             x += w + (w ? GAPX : 0);
         });
         const P = {};
-        nodes.forEach(n => {
-            const w = widthOf(n), h = H_OF[n.kind];
-            P[n.id] = { x: colX[COL[n.kind]], y: Y[n.id] + h / 2, w: w, h: h };
+        nodes.forEach(d => {
+            const h = H_OF[d.n.kind];
+            P[d.key] = { x: colX[ci[colName(d)]], y: Y[d.key] + h / 2, w: widthOf(d), h: h };
         });
         const W = Math.max(600, x - GAPX + LEFT);
-        const H = Math.max(240, Math.max(...nodes.map(n => Y[n.id] + SLOT)) + 4);
+        const H = Math.max(240, Math.max(...nodes.map(d => Y[d.key] + SLOT)) + 4);
 
         const svg = newSvg(W, H);
         const gE = S("g", {}, svg);
         const gN = S("g", {}, svg);
         const gL = S("g", {}, svg);
-        ["Interfaces", "Filters · flowtables", "Chains", "Groups"].forEach((t, i) => {
+        const TITLES = { grpL: "Groups", chainL: "Chains", hookL: "Outbound filters", if: "Interfaces", hookR: hasL ? "Inbound filters · flowtables" : "Filters · flowtables", chainR: "Chains", grpR: "Groups" };
+        COLS.forEach((c, i) => {
             if (colW[i]) {
-                T(gN, colX[i] - colW[i] / 2, 14, t.toUpperCase(), "muted small");
+                T(gN, colX[i] - colW[i] / 2, 14, TITLES[c].toUpperCase(), "muted small");
             }
         });
 
-        // Ports: each edge leaves its source's right side and enters its
-        // target's left side, spread over the side and sorted by the far end's
-        // height so lines into one node do not cross there. Hook -> flowtable
-        // (same column) loops out of the hook's right side into the
-        // flowtable's right side; flowtable -> interface runs right to left.
-        const rightOut = {}, leftIn = {}, rightIn = {};
+        // Ports: on the right half an edge leaves its source's right side and
+        // enters its target's left side; on the left half the reverse. Ends are
+        // spread along a side, sorted by the far end's height. Hook -> flowtable
+        // loops out of the hook's right side into the flowtable's right side;
+        // flowtable -> interface runs from the flowtable's left side.
+        const ports = { L: {}, R: {} }; // side of the node -> node key -> list
+        const at = (nodeKey, nodeSide, entry) => ((ports[nodeSide][nodeKey] = ports[nodeSide][nodeKey] || []).push(entry));
         edges.forEach(e => {
             if (!P[e.a] || !P[e.b]) {
                 return;
             }
             if (e.k === "ft") {
-                (leftIn[e.a] = leftIn[e.a] || []).push({ e: e, far: e.b, end: "a" });
-                (rightOut[e.b] = rightOut[e.b] || []).push({ e: e, far: e.a, end: "b" });
+                at(e.a, "L", { e: e, far: e.b, end: "a" });
+                at(e.b, "R", { e: e, far: e.a, end: "b" });
             } else if (e.k === "offload") {
-                (rightOut[e.a] = rightOut[e.a] || []).push({ e: e, far: e.b, end: "a" });
-                (rightIn[e.b] = rightIn[e.b] || []).push({ e: e, far: e.a, end: "b" });
+                at(e.a, "R", { e: e, far: e.b, end: "a" });
+                at(e.b, "R", { e: e, far: e.a, end: "b" });
+            } else if (e.side === "R") {
+                at(e.a, "R", { e: e, far: e.b, end: "a" });
+                at(e.b, "L", { e: e, far: e.a, end: "b" });
             } else {
-                (rightOut[e.a] = rightOut[e.a] || []).push({ e: e, far: e.b, end: "a" });
-                (leftIn[e.b] = leftIn[e.b] || []).push({ e: e, far: e.a, end: "b" });
+                at(e.a, "L", { e: e, far: e.b, end: "a" });
+                at(e.b, "R", { e: e, far: e.a, end: "b" });
             }
         });
         const port = {};
-        const spread = (table, side) => Object.keys(table).forEach(id => {
-            const list = table[id].sort((p, q) => P[p.far].y - P[q.far].y);
-            const N = P[id], step = Math.min(10, (N.h - 8) / Math.max(1, list.length - 1));
+        ["L", "R"].forEach(ns => Object.keys(ports[ns]).forEach(key => {
+            const list = ports[ns][key].sort((p, q) => P[p.far].y - P[q.far].y);
+            const N = P[key], step = Math.min(10, (N.h - 8) / Math.max(1, list.length - 1));
             list.forEach((p, i) => {
                 const dy = list.length > 1 ? (i - (list.length - 1) / 2) * step : 0;
-                const px = side === "left" ? N.x - N.w / 2 - 3 : N.x + N.w / 2 + 3;
-                port[`${p.e.a}|${p.e.b}|${p.e.k}|${p.end}`] = { x: px, y: N.y + dy };
+                port[`${p.e.a}|${p.e.b}|${p.e.k}|${p.end}`] = { x: ns === "L" ? N.x - N.w / 2 - 3 : N.x + N.w / 2 + 3, y: N.y + dy };
             });
-        });
-        spread(rightOut, "right");
-        spread(leftIn, "left");
-        spread(rightIn, "right");
+        }));
         const labels = [];
         edges.forEach(e => {
             const s0 = port[`${e.a}|${e.b}|${e.k}|a`], t0 = port[`${e.a}|${e.b}|${e.k}|b`];
@@ -988,33 +1045,35 @@
                 const bulge = Math.max(s0.x, t0.x) + 46;
                 d = `M${s0.x},${s0.y} C${bulge},${s0.y} ${bulge},${t0.y} ${t0.x},${t0.y}`;
             } else if (e.k === "ft") {
-                // flowtable (left side) back to the interface's right side
                 const dx = Math.max(40, (s0.x - t0.x) / 2);
-                d = `M${t0.x},${t0.y} C${t0.x - dx},${t0.y} ${s0.x + dx},${s0.y} ${s0.x},${s0.y}`;
-            } else {
+                d = `M${t0.x},${t0.y} C${t0.x + dx},${t0.y} ${s0.x - dx},${s0.y} ${s0.x},${s0.y}`;
+            } else if (e.side === "R") {
                 const dx = Math.max(40, (t0.x - s0.x) / 2);
                 d = `M${s0.x},${s0.y} C${s0.x + dx},${s0.y} ${t0.x - dx},${t0.y} ${t0.x},${t0.y}`;
+            } else {
+                const dx = Math.max(40, (s0.x - t0.x) / 2);
+                d = `M${s0.x},${s0.y} C${s0.x - dx},${s0.y} ${t0.x + dx},${t0.y} ${t0.x},${t0.y}`;
             }
-            // Interface -> filter lines need no arrow (as in the packet flow);
-            // dozens of heads would pile up on a hook's edge.
-            S("path", { d: d, class: `e e-${e.k}${e.dis ? " e-dis" : ""}`, "data-a": e.a, "data-b": e.b, "marker-end": e.k === "bound" ? null : `url(#viz-ar-${e.k})` }, gE);
+            const a = dn[e.a].id, b = dn[e.b].id;
+            // Interface -> filter lines need no arrow (as in the packet flow).
+            S("path", { d: d, class: `e e-${e.k}${e.dis ? " e-dis" : ""}`, "data-a": a, "data-b": b, "marker-end": e.k === "bound" ? null : `url(#viz-ar-${e.k})` }, gE);
             if (e.labs.length) {
-                labels.push({ e: e, x: e.k === "offload" ? t0.x + 8 : t0.x - 10, y: t0.y, anchor: e.k === "offload" ? "start" : "end", text: "#" + e.labs.join(",#") });
+                const right = e.k === "offload" || e.side === "L";
+                labels.push({ a: a, b: b, x: right ? t0.x + 8 : t0.x - 10, y: t0.y, anchor: right ? "start" : "end", text: "#" + e.labs.join(",#") });
             }
         });
-        // Rule-number labels sit just outside the arrow head; nudge apart any
-        // that would still touch.
-        labels.sort((a, b) => a.x - b.x || a.y - b.y);
+        // Rule-number labels sit by the arrow head; nudge apart any that touch.
+        labels.sort((p, q) => p.x - q.x || p.y - q.y);
         for (let i = 1; i < labels.length; i++) {
             const p = labels[i - 1], q = labels[i];
-            if (Math.abs(p.x - q.x) < 1 && q.y - p.y < 11) {
-                q.y = p.y + 11;
+            if (Math.abs(p.x - q.x) < 1 && q.y - p.y < 13) {
+                q.y = p.y + 13; // a 10px label is ~12.5px tall
             }
         }
-        labels.forEach(l => T(gL, l.x, l.y - 3, l.text, "mono small muted halo", { "text-anchor": l.anchor, "data-a": l.e.a, "data-b": l.e.b }));
+        labels.forEach(l => T(gL, l.x, l.y - 3, l.text, "mono small muted halo", { "text-anchor": l.anchor, "data-a": l.a, "data-b": l.b }));
 
-        nodes.forEach(n => {
-            const p = P[n.id], w = p.w, h = p.h;
+        nodes.forEach(d => {
+            const n = d.n, p = P[d.key], w = p.w, h = p.h;
             const g = S("g", { "data-node": n.id, class: `k-${n.kind}${n.orphan ? " orphan" : ""}${n.missing ? " missing" : ""}` }, gN);
             const x0 = p.x - w / 2, y0 = p.y - h / 2;
             if (n.kind === "hook") {
@@ -1028,7 +1087,7 @@
             } else {
                 S("rect", { x: x0, y: y0, width: w, height: h, rx: 3, class: "shape" }, g);
             }
-            T(g, p.x, p.y + 4, labelOf(n), n.kind === "hook" ? "head" : "mono" + (n.kind === "group" ? " ref" : ""), { "text-anchor": "middle" });
+            T(g, p.x, p.y + 4, labelOf(d), n.kind === "hook" ? "head" : "mono" + (n.kind === "group" ? " ref" : ""), { "text-anchor": "middle" });
             if (n.missing || n.orphan) {
                 T(g, p.x, y0 - 5, "⚠ " + (n.missing ? "not defined" : n.kind === "group" ? "unused" : "orphan"), "warn", { "text-anchor": "middle" });
             }
@@ -1036,14 +1095,17 @@
                 T(g, p.x, y0 + h + 12, ifLabel(n.info), "small muted", { "text-anchor": "middle" });
             }
         });
-        wireHighlight(svg, edges, true);
-        return {
-            el: svg, svg: true, legend: [
-                ["box", "var(--if-lan)", "interface (border = type)"], ["box", "var(--accent)", "filter hook"], ["box", "var(--line-strong)", "chain"],
-                ["box", "var(--ref)", "group"], ["box", "var(--info)", "flowtable"], ["line", "var(--accent)", "jump (#rule)"],
-                ["line", "var(--ref)", "uses"], ["box", "var(--warn)", "nothing points at it, or not defined"],
-            ],
-        };
+        // Highlight by real ids: one hop along the merged edges, both copies.
+        wireHighlight(svg, edges.map(e => ({ a: dn[e.a].id, b: dn[e.b].id })), true);
+        const legend = [
+            ["box", "var(--if-lan)", "interface (border = type)"], ["box", "var(--accent)", "filter hook"], ["box", "var(--line-strong)", "chain"],
+            ["box", "var(--ref)", "group"], ["box", "var(--info)", "flowtable"], ["line", "var(--accent)", "jump (#rule)"],
+            ["line", "var(--ref)", "uses"], ["box", "var(--warn)", "nothing points at it, or not defined"],
+        ];
+        if (hasL) {
+            legend.push(["text", "", "left of the interfaces: outbound rules (and the output hook); right: inbound"]);
+        }
+        return { el: svg, svg: true, legend: legend };
     }
 
     // ------------------------------------------------------------------
