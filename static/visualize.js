@@ -313,12 +313,18 @@
         const HOOK_SUB = { forward: "routed through the router", input: "to the router itself", output: "from the router itself" };
 
         let y = 24;
+        // A folded box is just its header; its rows' links meet the header.
+        const isFolded = id => folded.has(m.fam + "|" + id);
         m.F.filters.forEach(f => {
-            const h = HH + (f.rules.length + 1) * RH + PAD;
-            pos["hook:" + f.hook] = { x: X.hook, y: y, w: W.hook, h: h };
+            const id = "hook:" + f.hook;
+            const fold = isFolded(id);
+            const h = fold ? HH : HH + (f.rules.length + 1) * RH + PAD;
+            pos[id] = { x: X.hook, y: y, w: W.hook, h: h, fold: fold };
             f.rules.forEach((r, i) => {
                 const ry = y + HH + i * RH;
-                pos[`rule:${f.hook}:${r.n}`] = { x: X.hook, y: ry, w: W.hook, h: RH, cy: ry + RH / 2 };
+                pos[`rule:${f.hook}:${r.n}`] = fold
+                    ? { x: X.hook, y: y, w: W.hook, h: 0, cy: y + HH / 2 }
+                    : { x: X.hook, y: ry, w: W.hook, h: RH, cy: ry + RH / 2 };
             });
             y += h + GAP;
         });
@@ -347,12 +353,15 @@
         order.forEach(id => {
             const n = m.nodes[id];
             const rows = n.kind === "ft" ? 1 : n.info.rules.length + 1;
-            const h = HH + rows * RH + PAD;
-            pos[id] = { x: X.chain, y: y, w: W.chain, h: h, cy: y + HH / 2 };
+            const fold = isFolded(id) && !n.missing;
+            const h = fold ? HH : HH + rows * RH + PAD;
+            pos[id] = { x: X.chain, y: y, w: W.chain, h: h, cy: y + HH / 2, fold: fold };
             if (n.kind === "chain") {
                 n.info.rules.forEach((r, i) => {
                     const ry = y + HH + i * RH;
-                    pos[`crule:${n.label}:${r.n}`] = { x: X.chain, y: ry, w: W.chain, h: RH, cy: ry + RH / 2 };
+                    pos[`crule:${n.label}:${r.n}`] = fold
+                        ? { x: X.chain, y: y, w: W.chain, h: 0, cy: y + HH / 2 }
+                        : { x: X.chain, y: ry, w: W.chain, h: RH, cy: ry + RH / 2 };
                 });
             }
             y += h + GAP;
@@ -407,16 +416,19 @@
             if (!R || !tgt) {
                 return;
             }
-            const tail = " L" + (R.x + R.w) + "," + R.cy + " " + curve(R.x + R.w, R.cy, tgt.x, tgt.cy).replace(/^M[^C]+/, "");
+            // Across a folded box, packets run along the header's bottom edge
+            // rather than through its text.
+            const ry = R.h ? R.cy : R.y + HH;
+            const tail = " L" + (R.x + R.w) + "," + ry + " " + curve(R.x + R.w, ry, tgt.x, tgt.cy).replace(/^M[^C]+/, "");
             if (r.action === "jump" && r.interface && pos["if:" + r.interface]) {
                 const I = pos["if:" + r.interface];
-                motion.push({ d: curve(I.x + I.w, I.cy, R.x, R.cy) + tail, color: ifColor(m.nodes["if:" + r.interface].info) });
+                motion.push({ d: curve(I.x + I.w, I.cy, R.x, ry) + tail, color: ifColor(m.nodes["if:" + r.interface].info) });
             } else if (r.action === "offload") {
                 const ft = m.nodes["ft:" + r.target];
                 (ft ? ft.info.interfaces : []).forEach(i => {
                     const I = pos["if:" + i];
                     if (I) {
-                        motion.push({ d: curve(I.x + I.w, I.cy, R.x, R.cy) + tail, color: "var(--info)", fast: true });
+                        motion.push({ d: curve(I.x + I.w, I.cy, R.x, ry) + tail, color: "var(--info)", fast: true });
                     }
                 });
             }
@@ -431,7 +443,16 @@
             }
         });
 
-        const head = (g, P) => S("path", { d: `M${P.x},${P.y + 4} a4,4 0 0 1 4,-4 h${P.w - 8} a4,4 0 0 1 4,4 v${HH - 4} h${-P.w} z`, class: "box-head" }, g);
+        const head = (g, P) => (P.fold
+            ? S("rect", { x: P.x, y: P.y, width: P.w, height: HH, rx: 4, class: "box-head" }, g)
+            : S("path", { d: `M${P.x},${P.y + 4} a4,4 0 0 1 4,-4 h${P.w - 8} a4,4 0 0 1 4,4 v${HH - 4} h${-P.w} z`, class: "box-head" }, g));
+        // Up caret folds a box to its header, down caret unfolds it.
+        const caret = (g, P, id, label) => {
+            const c = S("g", { class: "fold", "data-fold": id, tabindex: 0, role: "button", "aria-expanded": String(!P.fold), "aria-label": `${P.fold ? "Expand" : "Collapse"} ${label}` }, g);
+            S("rect", { x: P.x + P.w - 26, y: P.y + 4, width: 22, height: 22, rx: 3, class: "fold-hit" }, c);
+            const cx = P.x + P.w - 15, cy = P.y + HH / 2;
+            S("path", { d: P.fold ? `M${cx - 5},${cy - 2.5} L${cx},${cy + 2.5} L${cx + 5},${cy - 2.5}` : `M${cx - 5},${cy + 2.5} L${cx},${cy - 2.5} L${cx + 5},${cy + 2.5}`, class: "fold-caret" }, c);
+        };
 
         ifIds.forEach(id => {
             const n = m.nodes[id], P = pos[id], i = n.info;
@@ -449,7 +470,11 @@
             S("rect", { x: P.x, y: P.y, width: P.w, height: P.h, rx: 4, class: "box" }, g);
             head(g, P);
             T(g, P.x + 10, P.y + 19, f.hook, "head");
-            T(g, P.x + 70, P.y + 19, HOOK_SUB[f.hook] || "", "small muted");
+            T(g, P.x + 70, P.y + 19, P.fold ? `${f.rules.length} rule${f.rules.length === 1 ? "" : "s"} · default ${f.default}` : HOOK_SUB[f.hook] || "", "small muted");
+            caret(g, P, "hook:" + f.hook, f.hook + " filter");
+            if (P.fold) {
+                return;
+            }
             f.rules.forEach(r => {
                 const R = pos[`rule:${f.hook}:${r.n}`];
                 const rg = S("g", { "data-node": `rule:${f.hook}:${r.n}`, class: r.disabled ? "disabled" : "" }, gN);
@@ -474,13 +499,25 @@
             S("rect", { x: P.x, y: P.y, width: P.w, height: P.h, rx: 4, class: "box" }, g);
             head(g, P);
             T(g, P.x + 10, P.y + 19, trunc(n.label, 22), "mono head");
+            const rx = n.missing ? P.x + P.w - 10 : P.x + P.w - 32;
+            if (!n.missing) {
+                caret(g, P, id, n.label);
+            }
             if (n.kind === "ft") {
-                T(g, P.x + P.w - 10, P.y + 19, n.missing ? "⚠ not defined" : "flowtable · fast path", n.missing ? "warn" : "small muted", { "text-anchor": "end" });
-                T(g, P.x + 10, P.y + HH + RH / 2 + 4, trunc(n.info.interfaces.join("  ⇄  "), 40), "mono ref");
+                T(g, rx, P.y + 19, n.missing ? "⚠ not defined" : "flowtable · fast path", n.missing ? "warn" : "small muted", { "text-anchor": "end" });
+                if (!P.fold) {
+                    T(g, P.x + 10, P.y + HH + RH / 2 + 4, trunc(n.info.interfaces.join("  ⇄  "), 40), "mono ref");
+                }
                 return;
             }
-            const note = n.missing ? "⚠ not defined" : n.orphan ? "⚠ nothing jumps here" : `${n.info.rules.length} rule${n.info.rules.length === 1 ? "" : "s"}`;
-            T(g, P.x + P.w - 10, P.y + 19, note, n.missing || n.orphan ? "warn" : "small muted", { "text-anchor": "end" });
+            let note = n.missing ? "⚠ not defined" : n.orphan ? "⚠ nothing jumps here" : `${n.info.rules.length} rule${n.info.rules.length === 1 ? "" : "s"}`;
+            if (P.fold && !n.orphan) {
+                note += ` · default ${n.info.default}`;
+            }
+            T(g, rx, P.y + 19, note, n.missing || n.orphan ? "warn" : "small muted", { "text-anchor": "end" });
+            if (P.fold) {
+                return;
+            }
             n.info.rules.forEach(r => {
                 const R = pos[`crule:${n.label}:${r.n}`];
                 const rg = S("g", { "data-node": `crule:${n.label}:${r.n}`, class: r.disabled ? "disabled" : "" }, gN);
@@ -518,6 +555,27 @@
         });
 
         wireHighlight(svg, m.edges, false);
+        svg.querySelectorAll("[data-fold]").forEach(c => {
+            const toggle = ev => {
+                ev.stopPropagation();
+                ev.preventDefault();
+                const key = m.fam + "|" + c.dataset.fold;
+                if (folded.has(key)) {
+                    folded.delete(key);
+                } else {
+                    folded.add(key);
+                }
+                saveFolded();
+                // Keyboard toggles keep focus on the caret; clicks do not.
+                render(ev.type === "keydown" ? c.dataset.fold : null);
+            };
+            c.addEventListener("click", toggle);
+            c.addEventListener("keydown", ev => {
+                if (ev.key === "Enter" || ev.key === " ") {
+                    toggle(ev);
+                }
+            });
+        });
         return {
             el: svg, svg: true, legend: [
                 ["line", "var(--muted)", "interface bound to filter rule"], ["line", "var(--accent)", "jump to chain"],
@@ -1003,6 +1061,44 @@
     let fam = MODEL.families.ipv4.empty && !MODEL.families.ipv6.empty ? "ipv6" : "ipv4";
     let ifType = null;
 
+    // Folded packet-flow boxes ("<family>|<node id>"), kept for the browser
+    // tab per config so a reload or another view keeps them folded.
+    const FOLD_KEY = "viz-folded:" + (root.dataset.firewall || "");
+    let folded;
+    try {
+        folded = new Set(JSON.parse(sessionStorage.getItem(FOLD_KEY) || "[]"));
+    } catch (e) {
+        folded = new Set();
+    }
+    function saveFolded() {
+        try {
+            sessionStorage.setItem(FOLD_KEY, JSON.stringify(Array.from(folded)));
+        } catch (e) {
+            // storage unavailable: folding still works until reload
+        }
+    }
+    const foldBar = document.getElementById("viz-fold");
+    if (foldBar) {
+        foldBar.addEventListener("click", ev => {
+            const b = ev.target.closest("[data-fold-all]");
+            if (!b) {
+                return;
+            }
+            Object.values(model.nodes).forEach(n => {
+                if (n.kind === "hook" || ((n.kind === "chain" || n.kind === "ft") && !n.missing)) {
+                    const key = fam + "|" + n.id;
+                    if (b.dataset.foldAll === "collapse") {
+                        folded.add(key);
+                    } else {
+                        folded.delete(key);
+                    }
+                }
+            });
+            saveFolded();
+            render();
+        });
+    }
+
     // Type filter buttons: All, then each type the config's interfaces use.
     const typeBar = document.getElementById("viz-types");
     const typeInfo = {};
@@ -1057,7 +1153,8 @@
             }
         }
     }
-    function render() {
+    // focusFold: after a caret toggle, give the same caret focus back.
+    function render(focusFold) {
         model = build(fam, ifType);
         tabs.forEach(t => t.classList.toggle("active", t.dataset.view === view));
         famBtns.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.fam === fam)));
@@ -1079,6 +1176,15 @@
         document.getElementById("viz-cap").textContent = CAPS[view];
         if (animWrap) {
             animWrap.hidden = view !== "flow";
+        }
+        if (foldBar) {
+            foldBar.hidden = view !== "flow" || model.F.empty;
+        }
+        if (focusFold) {
+            const c = stage.querySelector(`[data-fold="${CSS.escape(focusFold)}"]`);
+            if (c && c.focus) {
+                c.focus({ preventScroll: true });
+            }
         }
         if (dl) {
             dl.disabled = !out.svg;

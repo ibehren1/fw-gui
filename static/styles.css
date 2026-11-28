@@ -1407,6 +1407,15 @@ legend { padding: 0 6px; margin-left: -6px; }
 .viz-types { flex-wrap: wrap; }
 .viz-types button .iftype { font-weight: inherit; }
 .viz-types[hidden] { display: none; }
+.viz-fold { display: inline-flex; gap: 6px; }
+.viz-fold[hidden] { display: none; }
+.viz .fold { cursor: pointer; }
+.viz .fold-hit { fill: transparent; }
+.viz .fold:hover .fold-hit, .viz .fold:focus-visible .fold-hit { fill: var(--hover); }
+.viz .fold:focus { outline: none; }
+.viz .fold:focus-visible .fold-hit { stroke: var(--focus); stroke-width: 2; }
+.viz .fold-caret { fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.viz .fold:hover .fold-caret, .viz .fold:focus-visible .fold-caret { stroke: var(--text); }
 .viz-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; align-items: start; }
 .viz-stage { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); overflow: auto; min-height: 320px; }
 /* Scale down to the stage on narrower screens; never up. */
