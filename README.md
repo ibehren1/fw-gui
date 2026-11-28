@@ -12,6 +12,10 @@ The FW-GUI project is not affiliated with VyOS in any way.  It is a wholly separ
 FW-GUI is developed and maintained by [@ibehren1](https://www.github.com/ibehren1).  
 Copyright © 2023-2026 Isaac Behrens. All rights reserved.
 
+## What's new in 4.3
+
+- **See your firewall as a picture.** The new **Visualize** page draws the selected configuration four ways: a **packet flow** from each interface through the filter hooks into the chains and groups, a **reference map** that picks out chains nothing jumps to and groups no rule uses, a **zone matrix** showing who can talk to whom, and a **rule sankey**. Hover to trace a path, click for details and a link to edit, and download any picture as SVG. See [Visualizing a configuration](#visualizing-a-configuration).
+
 ## What's new in 4.2
 
 - **Bring your existing firewall into FW-GUI.** Import the configuration of a running VyOS firewall, either straight over **SSH** or by **copying and pasting** (or uploading) the output of `show configuration json`. No more rebuilding every group, chain and filter by hand. See [Importing an existing firewall](#importing-an-existing-firewall).
@@ -27,6 +31,7 @@ The web-based FW-GUI allows the user to visually:
 - Create and manage group objects (address, network, port, MAC, domain and interface groups)
 - Create and manage firewall chains and filters, shown as compact rule tables with each chain's or filter's default action as its last row
 - See a group's type and values by hovering over it in a rule
+- **Visualize** a configuration as a packet-flow diagram, a reference map, a zone matrix (who can talk to whom) or a rule sankey, and download it as SVG ([details](#visualizing-a-configuration))
 - Create and manage flowtables
 - Manage multiple firewall configurations: create, rename, import/export (JSON) and delete them on the **Configurations** page
 - Create and compare (diff) snapshots of firewall configurations
@@ -111,6 +116,17 @@ What you get:
 - If the firewall's rules use `last-used`, the configuration is set to target the VyOS rolling release that supports it.
 
 The import always creates a **new** configuration; it never changes an existing one or the firewall. Only the firewall rules and interface names and descriptions are kept: the rest of the device configuration, including keys and password hashes, is discarded and never stored or logged. A good first step after importing is **View Diffs** on the push page, which should report no changes.
+
+## Visualizing a configuration
+
+**Build → Visualize** draws the selected configuration. Switch between IPv4 and IPv6 at the top; hover anything to light up everything it connects to, and click it for details and a link to the page that edits it.
+
+- **Packet flow.** Interfaces (in their type colours) on the left, then the `forward`, `input` and `output` filters rule by rule, the chain each rule jumps to with its rules and default action, and the groups those rules use. Offload rules point at their flowtable. Disabled rules are faded, and animated dots follow the paths packets take (switch them off with **Animate packets**; they stay off if your system asks for reduced motion).
+- **Reference map.** Just the objects and the links between them. A chain no filter rule jumps to, a group no rule uses, or a name a rule refers to that does not exist is outlined in orange, which makes it a good check before cleaning up or deleting. Names that only extra configuration mentions are not counted as unused.
+- **Zone matrix.** One row per interface (and the router itself) traffic arrives from, one column per destination. Each cell says **Open**, **Limited** (with the services allowed), **Replies only** or **Blocked**, and which chain decides; click a cell to see the rule-by-rule reasoning. FW-GUI does not know which addresses sit behind each interface, so a rule limited to an address or group counts as applying to some traffic: limited accepts are listed as services and limited drops as exceptions.
+- **Rule sankey.** Interfaces flow into the chains they jump to, then split by what the rules do (accept, drop, reject, offload). Band widths count rules, not traffic.
+
+**Download SVG** saves the packet flow, reference map or sankey as a standalone image in the current theme's colours; **Print** prints just the picture. The page only reads the configuration; nothing on it changes anything.
 
 ## Committing to the Firewall
 
@@ -328,3 +344,12 @@ Settings are read from the environment or a `.env` file (`APP_SECRET_KEY`, `MONG
 
 **Import report:** what an import brought in, what was kept as extra configuration, and the check that a push would send exactly the firewall's current rules.
 ![Import report](./images/fw-gui_interface_7.png)
+
+**Visualize, packet flow:** interfaces through the filter hooks into chains and groups, with the unused group outlined.
+![Visualize packet flow](./images/fw-gui_interface_8.png)
+
+**Visualize, zone matrix:** who can talk to whom, worked out from the rules.
+![Visualize zone matrix](./images/fw-gui_interface_9.png)
+
+**Visualize, reference map:** what depends on what; the orphan chain and the unused group stand out.
+![Visualize reference map](./images/fw-gui_interface_10.png)
