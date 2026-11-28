@@ -27,7 +27,7 @@ Copyright © 2023-2026 Isaac Behrens. All rights reserved.
 The web-based FW-GUI allows the user to visually:
 - **Import an existing firewall's configuration** over SSH or by copy/paste of `show configuration json` output, so a firewall you already run can be managed in FW-GUI straight away ([details](#importing-an-existing-firewall))
 - Get started quickly: a **Getting started** page shows the build order (interfaces, groups, chains, filters, extra configuration, deploy) and how far the selected configuration has got, and **Quick start** creates a ready-made WAN/LAN policy for IPv4 and IPv6 that allows all outbound and blocks all inbound
-- Create and manage interfaces, colour-coded by type (Public WAN, Private WAN, LAN, DMZ, or a custom label and colour)
+- Create and manage interfaces, colour-coded by type (Public WAN, Private WAN, LAN, DMZ, or a custom label and colour), with their addresses (imported, pulled from the firewall, or typed in) for the Visualize zone matrix
 - Create and manage group objects (address, network, port, MAC, domain and interface groups)
 - Create and manage firewall chains and filters, shown as compact rule tables with each chain's or filter's default action as its last row
 - See a group's type and values by hovering over it in a rule
@@ -110,12 +110,12 @@ and paste the output into the form, or save it to a file and upload it. The whol
 
 What you get:
 
-- Groups, chains, input/forward/output filters, flowtables and interfaces (with their descriptions, VLANs included) become normal, editable FW-GUI objects.
+- Groups, chains, input/forward/output filters, flowtables and interfaces (with their descriptions and addresses, VLANs included) become normal, editable FW-GUI objects. Interface addresses are used only by [Visualize](#visualizing-a-configuration) and are never pushed.
 - Anything FW-GUI has no field for (for example `global-options`, ICMP types or TCP flags on a rule) is kept verbatim under **Extra configuration**, so a push sends it back unchanged.
 - An **import report** lists what was imported, what went to extra configuration, any warnings, and a check that a push of the new configuration would send exactly the firewall's current rules.
 - If the firewall's rules use `last-used`, the configuration is set to target the VyOS rolling release that supports it.
 
-The import always creates a **new** configuration; it never changes an existing one or the firewall. Only the firewall rules and interface names and descriptions are kept: the rest of the device configuration, including keys and password hashes, is discarded and never stored or logged. A good first step after importing is **View Diffs** on the push page, which should report no changes.
+The import always creates a **new** configuration; it never changes an existing one or the firewall. Only the firewall rules and interface names, descriptions and addresses are kept: the rest of the device configuration, including keys and password hashes, is discarded and never stored or logged. A good first step after importing is **View Diffs** on the push page, which should report no changes.
 
 ## Visualizing a configuration
 
@@ -123,7 +123,7 @@ The import always creates a **new** configuration; it never changes an existing 
 
 - **Packet flow.** Interfaces (in their type colours) on the left, then the `forward`, `input` and `output` filters rule by rule, the chain each rule jumps to with its rules and default action, and the groups those rules use. Offload rules point at their flowtable. Disabled rules are faded, and animated dots follow the paths packets take (switch them off with **Animate packets**; they stay off if your system asks for reduced motion).
 - **Reference map.** Just the objects and the links between them. A chain no filter rule jumps to, a group no rule uses, or a name a rule refers to that does not exist is outlined in orange, which makes it a good check before cleaning up or deleting. Names that only extra configuration mentions are not counted as unused.
-- **Zone matrix.** One row per interface (and the router itself) traffic arrives from, one column per destination. Each cell says **Open**, **Limited** (with the services allowed), **Replies only** or **Blocked**, and which chain decides; click a cell to see the rule-by-rule reasoning. FW-GUI does not know which addresses sit behind each interface, so a rule limited to an address or group counts as applying to some traffic: limited accepts are listed as services and limited drops as exceptions.
+- **Zone matrix.** One row per interface (and the router itself) traffic arrives from, one column per destination. Each cell says **Open**, **Limited** (with the services allowed), **Replies only** or **Blocked**, and which chain decides; click a cell to see the rule-by-rule reasoning. The matrix uses each interface's **addresses** to know which networks sit behind it: a rule limited to an address or group that cannot reach an interface is skipped, and one covering its whole subnet decides for it (so "drop to `LAN_NETS`" really blocks the DMZ from the LAN). An interface with no static address, such as a DHCP or PPPoE WAN, stands for everything not behind another interface. Addresses come from **Import from firewall**, from **Pull Addresses** on the push page, or from the interface form. Without them, or where a limit only covers part of a subnet, the rule counts as applying to some traffic: limited accepts are listed as services and limited drops as exceptions. Each cell lists what it had to assume. Only connected subnets are known, not networks reached through static routes or a VPN.
 - **Rule sankey.** Interfaces flow into the chains they jump to, then split by what the rules do (accept, drop, reject, offload). Band widths count rules, not traffic.
 
 **Download SVG** saves the packet flow, reference map or sankey as a standalone image in the current theme's colours; **Print** prints just the picture. The page only reads the configuration; nothing on it changes anything.
