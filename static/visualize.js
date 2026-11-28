@@ -492,15 +492,21 @@
             S("path", { d: path, class: `e e-${d.e.k}${d.e.dis ? " e-dis" : ""}`, "data-a": d.e.a, "data-b": d.e.b, "marker-end": d.e.k === "bound" ? null : `url(#viz-ar-${d.e.k})` }, gE);
         });
 
-        // Packets start on the interface and run out through rule and chain:
-        // rightward for inbound rules, leftward for outbound.
-        const motion = [];
+        // Packets start on the interface, run out through the filter rule into
+        // its chain (rightward for inbound rules, leftward for outbound), then
+        // on into one of the chain's enabled rules -- or its default -- picked
+        // at random on every trip; the row they hit flashes. Routes are drawn
+        // as hidden paths; startPackets() moves the dots along them.
+        const routes = [];
+        // Packets end on the row's action badge.
+        const rowX = C => C.x + 65;
         ["L", "R"].forEach(side => boxes[side].forEach(b => b.rules.forEach(r => {
             if (r.disabled) {
                 return;
             }
             const R = pos[K(side, `rule:${b.f.hook}:${r.n}`)];
-            const tgt = pos[K(side, (r.action === "jump" ? "chain:" : "ft:") + r.target)];
+            const tgtId = (r.action === "jump" ? "chain:" : "ft:") + r.target;
+            const tgt = pos[K(side, tgtId)];
             if (!R || !tgt) {
                 return;
             }
@@ -508,27 +514,43 @@
             const ry = R.h ? R.cy : R.y + HH;
             const right = side === "R";
             const enter = right ? R.x : R.x + R.w, leave = right ? R.x + R.w : R.x;
-            const toTgt = (right ? curveR(leave, ry, tgt.x, tgt.cy) : curveL(leave, ry, tgt.x + tgt.w, tgt.cy)).replace(/^M[^C]+/, "");
+            const ex = right ? tgt.x : tgt.x + tgt.w; // where the chain is entered
+            const toTgt = (right ? curveR(leave, ry, ex, tgt.cy) : curveL(leave, ry, ex, tgt.cy)).replace(/^M[^C]+/, "");
             const from = i => (right ? curveR(i.x + i.w, i.cy, enter, ry) : curveL(i.x, i.cy, enter, ry));
+            // Tails from the chain's entry point into each row it can end on.
+            const tails = [];
+            const n = m.nodes[tgtId];
+            if (n && n.kind === "chain" && !tgt.fold && !n.missing) {
+                const live = n.info.rules.filter(cr => !cr.disabled).map(cr => ({ key: `crule:${n.label}:${cr.n}`, cy: pos[K(side, `crule:${n.label}:${cr.n}`)].cy }));
+                live.push({ key: "default", cy: tgt.y + HH + n.info.rules.length * RH + RH / 2 });
+                live.forEach(t => {
+                    const bx = rowX(tgt), inX = right ? tgt.x + 18 : tgt.x + tgt.w - 18;
+                    const d = right
+                        ? `M${ex},${tgt.cy} C${ex + 16},${tgt.cy} ${inX - 4},${t.cy} ${inX + 8},${t.cy} L${bx},${t.cy}`
+                        : `M${ex},${tgt.cy} C${ex - 16},${tgt.cy} ${inX + 4},${t.cy} ${inX - 8},${t.cy} L${bx},${t.cy}`;
+                    tails.push({ d: d, row: t.key === "default" ? `${side}|default|${tgtId}` : `${side}|${t.key}` });
+                });
+            }
+            const add = (I, color, fast) => routes.push({ d: from(I) + ` L${leave},${ry} ` + toTgt, color: color, fast: fast, tails: tails });
             if (r.action === "jump" && r.interface && pos["if:" + r.interface]) {
-                motion.push({ d: from(pos["if:" + r.interface]) + ` L${leave},${ry} ` + toTgt, color: ifColor(m.nodes["if:" + r.interface].info) });
+                add(pos["if:" + r.interface], ifColor(m.nodes["if:" + r.interface].info), false);
             } else if (r.action === "offload") {
                 const ft = m.nodes["ft:" + r.target];
                 (ft ? ft.info.interfaces : []).forEach(i => {
                     if (pos["if:" + i]) {
-                        motion.push({ d: from(pos["if:" + i]) + ` L${leave},${ry} ` + toTgt, color: "var(--info)", fast: true });
+                        add(pos["if:" + i], "var(--info)", true);
                     }
                 });
             }
         })));
-        motion.slice(0, 80).forEach((p, i) => {
-            const pid = `viz-mp-${m.fam}-${i}`;
-            S("path", { id: pid, d: p.d, fill: "none", stroke: "none" }, gD);
-            for (let k = 0; k < 2; k++) {
-                const c = S("circle", { r: 3.5, class: "dot", style: `fill: ${p.color}; color: ${p.color}` }, gD);
-                const am = S("animateMotion", { dur: p.fast ? "1.6s" : "3.2s", begin: `${((i * 0.53) + k * 1.6) % 3.2}s`, repeatCount: "indefinite" }, c);
-                S("mpath", { href: "#" + pid }, am);
-            }
+        const packetRoutes = routes.slice(0, 80).map(p => {
+            const base = S("path", { d: p.d, fill: "none", stroke: "none" }, gD);
+            return {
+                base: base,
+                color: p.color,
+                fast: p.fast,
+                tails: p.tails.map(t => ({ path: S("path", { d: t.d, fill: "none", stroke: "none" }, gD), row: t.row })),
+            };
         });
 
         const head = (g, P) => (P.fold
@@ -613,7 +635,7 @@
             }
             n.info.rules.forEach(r => {
                 const R = pos[K(side, `crule:${n.label}:${r.n}`)];
-                const rg = S("g", { "data-node": `crule:${n.label}:${r.n}`, class: r.disabled ? "disabled" : "" }, gN);
+                const rg = S("g", { "data-node": `crule:${n.label}:${r.n}`, "data-row": `${side}|crule:${n.label}:${r.n}`, class: r.disabled ? "disabled" : "" }, gN);
                 S("rect", { x: R.x + 1, y: R.y, width: R.w - 2, height: RH, class: "row-hit" }, rg);
                 T(rg, R.x + 10, R.cy + 4, String(r.n), "mono muted");
                 badge(rg, R.x + 38, R.cy, r.action, 54);
@@ -623,8 +645,10 @@
             });
             if (!n.missing) {
                 const dy = P.y + HH + n.info.rules.length * RH + RH / 2;
-                T(g, P.x + 10, dy + 4, "default", "small muted");
-                badge(g, P.x + 100, dy, n.info.default, 50);
+                const dg = S("g", { "data-row": `${side}|default|${id}` }, g);
+                S("rect", { x: P.x + 1, y: dy - RH / 2, width: P.w - 2, height: RH, class: "row-hit" }, dg);
+                T(dg, P.x + 10, dy + 4, "default", "small muted");
+                badge(dg, P.x + 100, dy, n.info.default, 50);
             }
         }));
 
@@ -681,7 +705,86 @@
         if (hasL) {
             legend.push(["text", "", "left of the interfaces: outbound rules (and the output hook); right: inbound"]);
         }
-        return { el: svg, svg: true, legend: legend };
+        return { el: svg, svg: true, legend: legend, packets: { layer: gD, routes: packetRoutes } };
+    }
+
+    // ------------------------------------------------------------------
+    // Packet animation for the packet flow. One requestAnimationFrame loop
+    // for the current picture; it stops when the picture is replaced, the
+    // tab is hidden or Animate packets is off.
+    // ------------------------------------------------------------------
+    let packetRun = null;
+    function startPackets(svg, packets) {
+        if (packetRun) {
+            packetRun.stop = true;
+            packetRun = null;
+        }
+        if (!packets || !packets.routes.length) {
+            return;
+        }
+        const SPEED = 230; // px per second
+        const routes = packets.routes.map(r => Object.assign({ len: r.base.getTotalLength() }, r, {
+            tails: r.tails.map(t => ({ path: t.path, row: t.row, len: t.path.getTotalLength() })),
+        }));
+        const dots = [];
+        routes.forEach(r => {
+            for (let k = 0; k < 3; k++) {
+                const c = S("circle", { r: 3.5, class: "dot", style: `fill: ${r.color}; color: ${r.color}`, opacity: 0 }, packets.layer);
+                dots.push({ c: c, r: r, s: -Math.random() * (r.len + 200), tail: null });
+            }
+        });
+        const pick = r => (r.tails.length ? r.tails[Math.floor(Math.random() * r.tails.length)] : null);
+        dots.forEach(d => (d.tail = pick(d.r)));
+        const run = { stop: false };
+        packetRun = run;
+        let last = null;
+        const flash = row => {
+            const el = svg.querySelector(`[data-row="${CSS.escape(row)}"]`);
+            if (el) {
+                el.classList.remove("hit");
+                // restart the transition
+                void el.getBBox();
+                el.classList.add("hit");
+                setTimeout(() => el.classList.remove("hit"), 450);
+            }
+        };
+        const frame = t => {
+            if (run.stop || !svg.isConnected) {
+                return;
+            }
+            const dt = last === null ? 0 : Math.min(0.1, (t - last) / 1000);
+            last = t;
+            const moving = anim && anim.checked && !document.hidden;
+            if (moving) {
+                dots.forEach(d => {
+                    const speed = SPEED * (d.r.fast ? 1.8 : 1);
+                    d.s += speed * dt;
+                    const tailLen = d.tail ? d.tail.len : 0;
+                    const total = d.r.len + tailLen;
+                    if (d.s < 0) {
+                        d.c.setAttribute("opacity", 0);
+                        return;
+                    }
+                    if (d.s >= total) {
+                        if (d.tail) {
+                            flash(d.tail.row);
+                        }
+                        d.s = -Math.random() * 400;
+                        d.tail = pick(d.r);
+                        d.c.setAttribute("opacity", 0);
+                        return;
+                    }
+                    const p = d.s < d.r.len ? d.r.base.getPointAtLength(d.s) : d.tail.path.getPointAtLength(d.s - d.r.len);
+                    d.c.setAttribute("cx", p.x);
+                    d.c.setAttribute("cy", p.y);
+                    // fade in from the interface, out as it reaches its row
+                    const fadeIn = Math.min(1, d.s / 30), fadeOut = Math.min(1, (total - d.s) / 24);
+                    d.c.setAttribute("opacity", Math.min(fadeIn, fadeOut));
+                });
+            }
+            requestAnimationFrame(frame);
+        };
+        requestAnimationFrame(frame);
     }
 
     // ------------------------------------------------------------------
@@ -1337,14 +1440,8 @@
         if (!svg || !anim) {
             return;
         }
+        // The packet loop reads anim.checked each frame; hide the dots too.
         svg.classList.toggle("no-anim", !anim.checked);
-        if (svg.pauseAnimations) {
-            if (anim.checked) {
-                svg.unpauseAnimations();
-            } else {
-                svg.pauseAnimations();
-            }
-        }
     }
     // focusFold: after a caret toggle, give the same caret focus back.
     function render(focusFold) {
@@ -1365,6 +1462,8 @@
             out = VIEWS[view](model);
         }
         stage.appendChild(out.el);
+        // Needs the picture in the document (path lengths); stops any old loop.
+        startPackets(out.el, out.packets);
         document.getElementById("viz-legend").innerHTML = legendHtml(out.legend);
         document.getElementById("viz-cap").textContent = CAPS[view];
         if (animWrap) {

@@ -1477,6 +1477,9 @@ legend { padding: 0 6px; margin-left: -6px; }
 .viz .orphan .box, .viz .orphan .shape, .viz .missing .box, .viz .missing .shape { stroke: var(--warn); stroke-dasharray: 5 3; stroke-width: 1.5; }
 .viz .ft .box { stroke: var(--info); }
 .viz .dot { pointer-events: none; filter: drop-shadow(0 0 3px currentColor); }
+/* A chain row flashes when a packet lands on it. */
+.viz [data-row] > .row-hit { transition: fill 0.4s ease-out, fill-opacity 0.4s ease-out; }
+.viz [data-row].hit > .row-hit { fill: var(--focus); fill-opacity: 0.28; transition: none; }
 .viz.no-anim .dots { display: none; }
 .viz .shape { stroke-width: 1.5; }
 .viz .k-if .shape { fill: var(--panel); stroke-width: 2; }
