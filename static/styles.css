@@ -1420,6 +1420,8 @@ legend { padding: 0 6px; margin-left: -6px; }
 .viz-stage { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); overflow: auto; min-height: 320px; }
 /* Scale down to the stage on narrower screens; never up. */
 .viz-stage svg { display: block; max-width: 100%; height: auto; }
+/* Fit to width off: full size, the stage scrolls. */
+.viz-stage.actual svg { max-width: none; }
 .viz-empty { padding: 24px; margin: 0; }
 .viz-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 8px 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.85em; }
 .viz-legend:empty { display: none; }

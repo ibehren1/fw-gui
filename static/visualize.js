@@ -1433,6 +1433,27 @@
     if (anim) {
         anim.addEventListener("change", applyAnim);
     }
+    // Fit to width (default) scales a wide picture down to the stage; off
+    // draws it at full size in a scrolling stage. Remembered per browser.
+    const fit = document.getElementById("viz-fit");
+    if (fit) {
+        const stageBox = stage.closest(".viz-stage");
+        const applyFit = () => stageBox.classList.toggle("actual", !fit.checked);
+        try {
+            fit.checked = localStorage.getItem("viz-fit") !== "off";
+        } catch (e) {
+            // storage unavailable: default on
+        }
+        applyFit();
+        fit.addEventListener("change", () => {
+            applyFit();
+            try {
+                localStorage.setItem("viz-fit", fit.checked ? "on" : "off");
+            } catch (e) {
+                // not remembered
+            }
+        });
+    }
     if (dl) {
         dl.addEventListener("click", downloadSvg);
     }
