@@ -14,7 +14,15 @@ Copyright © 2023-2026 Isaac Behrens. All rights reserved.
 
 ## What's new in 4.3
 
-- **See your firewall as a picture.** The new **Visualize** page draws the selected configuration four ways: a **packet flow** from each interface through the filter hooks into the chains and groups, a **reference map** that picks out chains nothing jumps to and groups no rule uses, a **zone matrix** showing who can talk to whom, and a **rule sankey**. Hover to trace a path, click for details and a link to edit, and download any picture as SVG. See [Visualizing a configuration](#visualizing-a-configuration).
+- **See your firewall as a picture.** The new **Visualize** page draws the selected configuration four ways:
+  - a **packet flow**: interfaces down the middle, inbound rules, chains and groups to the right, outbound ones to the left, with animated packets landing on rules;
+  - a **reference map** that picks out chains nothing jumps to and groups no rule uses;
+  - a **zone matrix** showing who can talk to whom;
+  - a **rule sankey**.
+
+  You can filter by interface type, hover to trace a path, click for details and a link to edit, fold rule boxes, and download any picture as SVG. See [Visualizing a configuration](#visualizing-a-configuration).
+- **Interface addresses.** The import now keeps each interface's addresses, a new **Pull Addresses** button on the push page reads them from the firewall, and the interface form can set them. The zone matrix uses them to tell which networks sit behind each interface. They are never pushed.
+- **Fuller release notes.** Each GitHub release now carries the merged pull request's description, the image to pull, and every commit since the last release.
 
 ## What's new in 4.2
 
@@ -119,14 +127,63 @@ The import always creates a **new** configuration; it never changes an existing 
 
 ## Visualizing a configuration
 
-**Build → Visualize** draws the selected configuration. Switch between IPv4 and IPv6 at the top, and pick an interface type (Public WAN, LAN, DMZ, a custom type, ... or All) to show only those interfaces and the rules, chains, groups and flowtables they use; in the zone matrix that keeps their rows. Hover anything to light up everything it connects to, and click it for details and a link to the page that edits it.
+A rule list tells you what each rule says; a picture tells you what the whole firewall does. **Build → Visualize** draws the selected configuration four ways, from the same data the push uses. It only reads the configuration: nothing on the page changes anything.
 
-- **Packet flow.** Interfaces (in their type colours) down the middle. To their right, the inbound rules (`input`, and `forward` rules matching an inbound interface) rule by rule, the chain each rule jumps to with its rules and default action, and the groups those rules use; to their left, mirrored, the outbound rules (`forward` rules matching an outbound interface, and the `output` filter) with their chains and groups. Arrows and packets run away from the interfaces in both directions. A configuration without outbound rules has only the right half. Offload rules point at their flowtable. Click the caret on a filter, chain or flowtable box to fold it to its header (it keeps its rule count and default action, and its links), or use **Collapse all** / **Expand all**; folded boxes stay folded while the tab is open. Disabled rules are faded, and animated dots follow the paths packets take, on into a rule (or the default) of each chain picked at random on every trip, which flashes as the packet lands (switch them off with **Animate packets**; they stay off if your system asks for reduced motion).
-- **Reference map.** Just the objects and the links between them, laid out like the packet flow: interfaces down the middle, inbound filters, chains and groups to the right, outbound ones to the left. A chain no filter rule jumps to, a group no rule uses, or a name a rule refers to that does not exist is outlined in orange, which makes it a good check before cleaning up or deleting. Names that only extra configuration mentions are not counted as unused.
-- **Zone matrix.** One row per interface (and the router itself) traffic arrives from, one column per destination. Each cell says **Open**, **Limited** (with the services allowed), **Replies only** or **Blocked**, and which chain decides; click a cell to see the rule-by-rule reasoning. The matrix uses each interface's **addresses** to know which networks sit behind it: a rule limited to an address or group that cannot reach an interface is skipped, and one covering its whole subnet decides for it (so "drop to `LAN_NETS`" really blocks the DMZ from the LAN). An interface with no static address, such as a DHCP or PPPoE WAN, stands for everything not behind another interface. Addresses come from **Import from firewall**, from **Pull Addresses** on the push page, or from the interface form. Without them, or where a limit only covers part of a subnet, the rule counts as applying to some traffic: limited accepts are listed as services and limited drops as exceptions. Each cell lists what it had to assume. Only connected subnets are known, not networks reached through static routes or a VPN.
-- **Rule sankey.** Interfaces flow into the chains they jump to, then split by what the rules do (accept, drop, reject, offload). Band widths count rules, not traffic.
+![Visualize: packet flow, with packets in flight](./images/fw-gui_visualize.png)
 
-Wide pictures are scaled to fit the window; untick **Fit to width** to see them at full size and scroll. **Download SVG** saves the packet flow, reference map or sankey as a standalone image in the current theme's colours; **Print** prints just the picture. The page only reads the configuration; nothing on it changes anything.
+### The four views
+
+**Packet flow:** what happens to a packet.
+- The interfaces, in their type colours, run down the middle.
+- To the right are the **inbound** rules: `input`, and `forward` rules that match an inbound interface. Each rule points at the chain it jumps to; each chain lists its rules and default action, and points at the groups those rules use.
+- To the left, mirrored, are the **outbound** rules: `forward` rules that match an outbound interface, and the `output` filter, with their own chains and groups.
+- A chain or group used from both sides is drawn on both. A configuration with no outbound rules shows only the right half.
+- Offload rules point at their flowtable. Disabled rules are faded.
+- Animated packets start on an interface and run out through its rules into a chain. There they land on one of the chain's rules, or its default, picked at random on every trip, and the row flashes.
+
+**Reference map:** what depends on what.
+- The same objects without the rule rows, in the same layout: interfaces in the middle, inbound to the right, outbound to the left.
+- Anything outlined in orange is worth a look before you clean up or delete:
+  - a chain no filter rule jumps to;
+  - a group no rule uses;
+  - a name a rule refers to that doesn't exist.
+- A chain or group that only extra configuration mentions doesn't count as unused.
+
+**Zone matrix:** who can talk to whom.
+- One row for each interface traffic arrives on, plus the router itself; one column for each destination.
+- Each cell says **Open**, **Limited** (with the services allowed), **Replies only** or **Blocked**, and which chain decides.
+- Click a cell for the rule-by-rule reasoning and what it had to assume.
+
+**Rule sankey:** where the rules end up.
+- Interfaces flow into the chains they jump to, then split by what the rules do: accept, drop, reject or offload.
+- Band widths count rules, not traffic.
+
+### Controls
+
+- **IPv4 / IPv6** switches the address family.
+- **The interface type buttons** (All, Public WAN, LAN, DMZ, your custom types, Unassigned) show only that type's interfaces and the rules, chains, groups and flowtables they reach. In the zone matrix they keep that type's rows.
+- **Hover** anything to light up everything it connects to. **Click** it for details and a link to the page that edits it.
+- **The caret** on a filter, chain or flowtable box (packet flow) folds it to its header, keeping the rule count, the default action and its links. **Collapse all** / **Expand all** fold every box. Folding is remembered while the tab is open.
+- **Animate packets** switches the animation on and off. It starts off if your system asks for reduced motion.
+- **Fit to width** scales wide pictures to the window. Untick it to see them at full size and scroll.
+- **Download SVG** saves the packet flow, reference map or sankey as a standalone image in the current theme's colours. **Print** prints just the picture.
+- **The URL** keeps the view, family and type (for example `/visualize#zones-ipv4~lan`), so you can bookmark or share a view.
+
+### Interface addresses and the zone matrix
+
+The zone matrix is most accurate when FW-GUI knows each interface's **addresses**, so it can tell which networks sit behind it:
+- A rule limited to an address or group that can't reach an interface is skipped for it.
+- A rule whose limit covers an interface's whole subnet decides for it. That's why a "drop to `LAN_NETS`" rule shows the DMZ → LAN cell as blocked.
+- An interface with no static address, such as a DHCP or PPPoE WAN, stands for everything not behind another interface.
+
+Addresses come from three places:
+- **Import from firewall** keeps them.
+- **Pull Addresses** on the push page reads them from the firewall over the same SSH connection as a push, with the host key checked. It changes nothing on the device.
+- The **Addresses** field on the interface form.
+
+Like the interface type, addresses are for display only and are never pushed.
+
+Without addresses, or where a limit covers only part of a subnet, a limited rule counts as applying to some traffic: limited accepts are listed as services and limited drops as exceptions. Only connected subnets are known, not networks reached through static routes or a VPN.
 
 ## Committing to the Firewall
 
