@@ -348,8 +348,8 @@ Settings are read from the environment or a `.env` file (`APP_SECRET_KEY`, `MONG
 **Visualize, packet flow:** interfaces through the filter hooks into chains and groups, with the unused group outlined.
 ![Visualize packet flow](./images/fw-gui_interface_8.png)
 
-**Visualize, zone matrix:** who can talk to whom, worked out from the rules.
+**Visualize, zone matrix:** who can talk to whom, worked out from the rules and each interface's subnets.
 ![Visualize zone matrix](./images/fw-gui_interface_9.png)
 
-**Visualize, reference map:** what depends on what; the orphan chain and the unused group stand out.
+**Visualize, reference map:** what depends on what, in columns; the orphan chain and the unused group sit at the bottom, outlined.
 ![Visualize reference map](./images/fw-gui_interface_10.png)
