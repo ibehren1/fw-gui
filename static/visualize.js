@@ -625,97 +625,188 @@
         }));
         const edges = Array.from(ent.values());
 
-        const LAYER = { if: 0.08, hook: 0.32, ft: 0.4, chain: 0.62, group: 0.9 };
-        const SIZE = { if: [110, 34], hook: [96, 34], ft: [76, 40], chain: [132, 32], group: [136, 28] };
-        const counts = {};
-        nodes.forEach(n => (counts[n.kind] = (counts[n.kind] || 0) + 1));
-        const W = 1140;
-        const H = Math.max(480, Math.max.apply(null, Object.values(counts).concat([1])) * 58);
-        const idx = {};
-        const P = {};
-        nodes.forEach(n => {
-            idx[n.kind] = (idx[n.kind] || 0) + 1;
-            P[n.id] = { x: LAYER[n.kind] * W, y: (idx[n.kind] / (counts[n.kind] + 1)) * H, vx: 0, vy: 0 };
-        });
-        const ITER = nodes.length > 150 ? 200 : 450;
-        for (let it = 0; it < ITER; it++) {
-            const cool = 1 - it / ITER;
-            for (let i = 0; i < nodes.length; i++) {
-                for (let j = i + 1; j < nodes.length; j++) {
-                    const a = P[nodes[i].id], b = P[nodes[j].id];
-                    const dx = a.x - b.x, dy = a.y - b.y, d2 = dx * dx + dy * dy + 0.01;
-                    const f = 5200 / d2, d = Math.sqrt(d2);
-                    a.vx += (dx / d) * f;
-                    a.vy += (dy / d) * f * 1.6;
-                    b.vx -= (dx / d) * f;
-                    b.vy -= (dy / d) * f * 1.6;
-                }
+        // Fixed columns, so nothing can be drawn over anything else: interfaces |
+        // filter hooks, then flowtables | chains | groups. Every node gets its
+        // own row slot; rows are ordered by the average height of each node's
+        // neighbours (a few barycentre sweeps) to keep lines short and crossings
+        // few. Edges are curves between columns.
+        const COL = { if: 0, hook: 1, ft: 1, chain: 2, group: 3 };
+        const H_OF = { if: 34, hook: 34, ft: 40, chain: 32, group: 28 };
+        const MAXCH = { if: 16, hook: 10, ft: 12, chain: 24, group: 24 };
+        const SLOT = 66, TOP = 36, GAPX = 150, LEFT = 24;
+        const labelOf = n => trunc(n.label, MAXCH[n.kind]);
+        const widthOf = n => Math.max(n.kind === "hook" ? 100 : n.kind === "ft" ? 84 : 96, labelOf(n).length * 7.4 + (n.kind === "ft" ? 40 : 28));
+        const cols = [[], [], [], []];
+        const HOOK_RANK = { forward: 0, input: 1, output: 2 };
+        nodes.forEach(n => cols[COL[n.kind]].push(n));
+        // Starting order: as the other views list them.
+        const firstUse = {};
+        edges.forEach((e, i) => {
+            if (!(e.b in firstUse)) {
+                firstUse[e.b] = i;
             }
-            edges.forEach(e => {
-                const a = P[e.a], b = P[e.b];
-                if (!a || !b) {
-                    return;
-                }
-                const dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx * dx + dy * dy) + 0.01, f = (d - 170) * 0.012;
-                a.vx += (dx / d) * f;
-                a.vy += (dy / d) * f;
-                b.vx -= (dx / d) * f;
-                b.vy -= (dy / d) * f;
+        });
+        cols[0].sort((a, b) => MODEL.interfaces.findIndex(i => i.name === a.label) - MODEL.interfaces.findIndex(i => i.name === b.label));
+        cols[1].sort((a, b) => (a.kind === b.kind ? (HOOK_RANK[a.label] ?? 9) - (HOOK_RANK[b.label] ?? 9) || a.label.localeCompare(b.label) : a.kind === "hook" ? -1 : 1));
+        [2, 3].forEach(c => cols[c].sort((a, b) => (firstUse[a.id] ?? 1e6) - (firstUse[b.id] ?? 1e6) || a.label.localeCompare(b.label)));
+
+        const nbrs = {};
+        nodes.forEach(n => (nbrs[n.id] = []));
+        edges.forEach(e => {
+            if (nbrs[e.a] && nbrs[e.b]) {
+                nbrs[e.a].push(e.b);
+                nbrs[e.b].push(e.a);
+            }
+        });
+        const Y = {};
+        const lay = col => {
+            let y = TOP;
+            col.forEach(n => {
+                Y[n.id] = Math.max(Y[n.id] === undefined ? y : Y[n.id], y);
+                y = Y[n.id] + SLOT;
             });
-            nodes.forEach(n => {
-                const p = P[n.id];
-                p.vx += (LAYER[n.kind] * W - p.x) * 0.05;
-                p.vy += (H / 2 - p.y) * 0.004;
-                p.x += p.vx * cool;
-                p.y += p.vy * cool;
-                p.vx *= 0.5;
-                p.vy *= 0.5;
-                p.x = Math.min(W - 80, Math.max(80, p.x));
-                p.y = Math.min(H - 30, Math.max(30, p.y));
+        };
+        cols.forEach(col => col.forEach((n, i) => (Y[n.id] = TOP + i * SLOT)));
+        for (let sweep = 0; sweep < 6; sweep++) {
+            [0, 2, 3, 1].forEach(c => {
+                const want = {};
+                cols[c].forEach((n, i) => {
+                    const ys = nbrs[n.id].filter(id => COL[m.nodes[id].kind] !== c).map(id => Y[id]);
+                    // Orphans, missing names and anything with no outside
+                    // neighbour sink to the bottom of their column.
+                    want[n.id] = ys.length && !n.orphan && !n.missing ? ys.reduce((a, b) => a + b, 0) / ys.length : 1e6 + i;
+                });
+                // Hooks keep forward / input / output order; flowtables follow them.
+                if (c !== 1) {
+                    cols[c].sort((a, b) => want[a.id] - want[b.id]);
+                }
+                cols[c].forEach(n => (Y[n.id] = want[n.id] > 1e5 ? undefined : want[n.id]));
+                lay(cols[c]);
             });
         }
+        // Pull every column back up so its first node starts at the top.
+        cols.forEach(col => {
+            if (col.length) {
+                const lift = Y[col[0].id] - TOP;
+                col.forEach(n => (Y[n.id] -= lift));
+            }
+        });
+        const colW = cols.map(col => Math.max(0, ...col.map(widthOf)));
+        const colX = [];
+        let x = LEFT;
+        colW.forEach((w, i) => {
+            colX[i] = x + w / 2;
+            x += w + (w ? GAPX : 0);
+        });
+        const P = {};
+        nodes.forEach(n => {
+            const w = widthOf(n), h = H_OF[n.kind];
+            P[n.id] = { x: colX[COL[n.kind]], y: Y[n.id] + h / 2, w: w, h: h };
+        });
+        const W = Math.max(600, x - GAPX + LEFT);
+        const H = Math.max(240, Math.max(...nodes.map(n => Y[n.id] + SLOT)) + 4);
 
         const svg = newSvg(W, H);
         const gE = S("g", {}, svg);
         const gN = S("g", {}, svg);
-        function clip(from, to, n) {
-            const sz = SIZE[n.kind];
-            const dx = from.x - to.x, dy = from.y - to.y;
-            const t = Math.min((sz[0] / 2 + 4) / Math.abs(dx || 1e-6), (sz[1] / 2 + 4) / Math.abs(dy || 1e-6));
-            return { x: to.x + dx * Math.min(t, 1), y: to.y + dy * Math.min(t, 1) };
-        }
-        edges.forEach(e => {
-            const a = P[e.a], b = P[e.b];
-            if (!a || !b) {
-                return;
-            }
-            const s = clip(b, a, m.nodes[e.a]), t = clip(a, b, m.nodes[e.b]);
-            S("line", { x1: s.x, y1: s.y, x2: t.x, y2: t.y, class: `e e-${e.k}${e.dis ? " e-dis" : ""}`, "data-a": e.a, "data-b": e.b, "marker-end": `url(#viz-ar-${e.k})` }, gE);
-            if (e.labs.length) {
-                T(gE, s.x + (t.x - s.x) * 0.72, s.y + (t.y - s.y) * 0.72 - 4, "#" + e.labs.join(",#"), "mono small muted halo", { "text-anchor": "middle", "data-a": e.a, "data-b": e.b });
+        const gL = S("g", {}, svg);
+        ["Interfaces", "Filters · flowtables", "Chains", "Groups"].forEach((t, i) => {
+            if (colW[i]) {
+                T(gN, colX[i] - colW[i] / 2, 14, t.toUpperCase(), "muted small");
             }
         });
-        nodes.forEach(n => {
-            const p = P[n.id], w = SIZE[n.kind][0], h = SIZE[n.kind][1];
-            const g = S("g", { "data-node": n.id, class: `k-${n.kind}${n.orphan ? " orphan" : ""}${n.missing ? " missing" : ""}` }, gN);
-            const x = p.x - w / 2, y = p.y - h / 2;
-            if (n.kind === "hook") {
-                S("polygon", { points: `${x + 12},${y} ${x + w - 12},${y} ${x + w},${p.y} ${x + w - 12},${y + h} ${x + 12},${y + h} ${x},${p.y}`, class: "shape" }, g);
-            } else if (n.kind === "ft") {
-                S("polygon", { points: `${p.x},${y} ${x + w},${p.y} ${p.x},${y + h} ${x},${p.y}`, class: "shape" }, g);
-            } else if (n.kind === "group") {
-                S("rect", { x: x, y: y, width: w, height: h, rx: h / 2, class: "shape" }, g);
-            } else if (n.kind === "if") {
-                S("rect", { x: x, y: y, width: w, height: h, rx: 5, class: "shape", style: `stroke: ${ifColor(n.info)}` }, g);
-            } else {
-                S("rect", { x: x, y: y, width: w, height: h, rx: 3, class: "shape" }, g);
+
+        // Ports: each edge leaves its source's right side and enters its
+        // target's left side, spread over the side and sorted by the far end's
+        // height so lines into one node do not cross there. Hook -> flowtable
+        // (same column) loops out of the hook's right side into the
+        // flowtable's right side; flowtable -> interface runs right to left.
+        const rightOut = {}, leftIn = {}, rightIn = {};
+        edges.forEach(e => {
+            if (!P[e.a] || !P[e.b]) {
+                return;
             }
-            T(g, p.x, p.y + 4, trunc(n.label, n.kind === "ft" ? 8 : 16), n.kind === "hook" ? "head" : "mono" + (n.kind === "group" ? " ref" : ""), { "text-anchor": "middle" });
+            if (e.k === "ft") {
+                (leftIn[e.a] = leftIn[e.a] || []).push({ e: e, far: e.b, end: "a" });
+                (rightOut[e.b] = rightOut[e.b] || []).push({ e: e, far: e.a, end: "b" });
+            } else if (e.k === "offload") {
+                (rightOut[e.a] = rightOut[e.a] || []).push({ e: e, far: e.b, end: "a" });
+                (rightIn[e.b] = rightIn[e.b] || []).push({ e: e, far: e.a, end: "b" });
+            } else {
+                (rightOut[e.a] = rightOut[e.a] || []).push({ e: e, far: e.b, end: "a" });
+                (leftIn[e.b] = leftIn[e.b] || []).push({ e: e, far: e.a, end: "b" });
+            }
+        });
+        const port = {};
+        const spread = (table, side) => Object.keys(table).forEach(id => {
+            const list = table[id].sort((p, q) => P[p.far].y - P[q.far].y);
+            const N = P[id], step = Math.min(10, (N.h - 8) / Math.max(1, list.length - 1));
+            list.forEach((p, i) => {
+                const dy = list.length > 1 ? (i - (list.length - 1) / 2) * step : 0;
+                const px = side === "left" ? N.x - N.w / 2 - 3 : N.x + N.w / 2 + 3;
+                port[`${p.e.a}|${p.e.b}|${p.e.k}|${p.end}`] = { x: px, y: N.y + dy };
+            });
+        });
+        spread(rightOut, "right");
+        spread(leftIn, "left");
+        spread(rightIn, "right");
+        const labels = [];
+        edges.forEach(e => {
+            const s0 = port[`${e.a}|${e.b}|${e.k}|a`], t0 = port[`${e.a}|${e.b}|${e.k}|b`];
+            if (!s0 || !t0) {
+                return;
+            }
+            let d;
+            if (e.k === "offload") {
+                const bulge = Math.max(s0.x, t0.x) + 46;
+                d = `M${s0.x},${s0.y} C${bulge},${s0.y} ${bulge},${t0.y} ${t0.x},${t0.y}`;
+            } else if (e.k === "ft") {
+                // flowtable (left side) back to the interface's right side
+                const dx = Math.max(40, (s0.x - t0.x) / 2);
+                d = `M${t0.x},${t0.y} C${t0.x - dx},${t0.y} ${s0.x + dx},${s0.y} ${s0.x},${s0.y}`;
+            } else {
+                const dx = Math.max(40, (t0.x - s0.x) / 2);
+                d = `M${s0.x},${s0.y} C${s0.x + dx},${s0.y} ${t0.x - dx},${t0.y} ${t0.x},${t0.y}`;
+            }
+            // Interface -> filter lines need no arrow (as in the packet flow);
+            // dozens of heads would pile up on a hook's edge.
+            S("path", { d: d, class: `e e-${e.k}${e.dis ? " e-dis" : ""}`, "data-a": e.a, "data-b": e.b, "marker-end": e.k === "bound" ? null : `url(#viz-ar-${e.k})` }, gE);
+            if (e.labs.length) {
+                labels.push({ e: e, x: e.k === "offload" ? t0.x + 8 : t0.x - 10, y: t0.y, anchor: e.k === "offload" ? "start" : "end", text: "#" + e.labs.join(",#") });
+            }
+        });
+        // Rule-number labels sit just outside the arrow head; nudge apart any
+        // that would still touch.
+        labels.sort((a, b) => a.x - b.x || a.y - b.y);
+        for (let i = 1; i < labels.length; i++) {
+            const p = labels[i - 1], q = labels[i];
+            if (Math.abs(p.x - q.x) < 1 && q.y - p.y < 11) {
+                q.y = p.y + 11;
+            }
+        }
+        labels.forEach(l => T(gL, l.x, l.y - 3, l.text, "mono small muted halo", { "text-anchor": l.anchor, "data-a": l.e.a, "data-b": l.e.b }));
+
+        nodes.forEach(n => {
+            const p = P[n.id], w = p.w, h = p.h;
+            const g = S("g", { "data-node": n.id, class: `k-${n.kind}${n.orphan ? " orphan" : ""}${n.missing ? " missing" : ""}` }, gN);
+            const x0 = p.x - w / 2, y0 = p.y - h / 2;
+            if (n.kind === "hook") {
+                S("polygon", { points: `${x0 + 12},${y0} ${x0 + w - 12},${y0} ${x0 + w},${p.y} ${x0 + w - 12},${y0 + h} ${x0 + 12},${y0 + h} ${x0},${p.y}`, class: "shape" }, g);
+            } else if (n.kind === "ft") {
+                S("polygon", { points: `${p.x},${y0} ${x0 + w},${p.y} ${p.x},${y0 + h} ${x0},${p.y}`, class: "shape" }, g);
+            } else if (n.kind === "group") {
+                S("rect", { x: x0, y: y0, width: w, height: h, rx: h / 2, class: "shape" }, g);
+            } else if (n.kind === "if") {
+                S("rect", { x: x0, y: y0, width: w, height: h, rx: 5, class: "shape", style: `stroke: ${ifColor(n.info)}` }, g);
+            } else {
+                S("rect", { x: x0, y: y0, width: w, height: h, rx: 3, class: "shape" }, g);
+            }
+            T(g, p.x, p.y + 4, labelOf(n), n.kind === "hook" ? "head" : "mono" + (n.kind === "group" ? " ref" : ""), { "text-anchor": "middle" });
             if (n.missing || n.orphan) {
-                T(g, p.x, y - 5, "⚠ " + (n.missing ? "not defined" : n.kind === "group" ? "unused" : "orphan"), "warn", { "text-anchor": "middle" });
+                T(g, p.x, y0 - 5, "⚠ " + (n.missing ? "not defined" : n.kind === "group" ? "unused" : "orphan"), "warn", { "text-anchor": "middle" });
             }
             if (n.kind === "if") {
-                T(g, p.x, y + h + 12, ifLabel(n.info), "small muted", { "text-anchor": "middle" });
+                T(g, p.x, y0 + h + 12, ifLabel(n.info), "small muted", { "text-anchor": "middle" });
             }
         });
         wireHighlight(svg, edges, true);
