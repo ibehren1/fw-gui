@@ -345,10 +345,42 @@
         });
         const width = cx - CG + 16;
 
+        // Chains (and, on the right, flowtables) per side, in first-use order.
+        const order = { L: [], R: [] };
+        ["L", "R"].forEach(side => boxes[side].forEach(b => b.rules.forEach(r => {
+            const id = r.action === "jump" ? "chain:" + r.target : r.action === "offload" ? "ft:" + r.target : null;
+            if (id && m.nodes[id] && !order[side].includes(id)) {
+                order[side].push(id);
+            }
+        })));
+        Object.values(m.nodes).forEach(n => {
+            if ((n.kind === "chain" || n.kind === "ft") && !order.L.includes(n.id) && !order.R.includes(n.id)) {
+                order.R.push(n.id); // orphans and unused flowtables
+            }
+        });
+        order.R.sort((a, b) => (a.startsWith("ft:") ? 0 : 1) - (b.startsWith("ft:") ? 0 : 1));
+        // Every filter and chain column is centred against the tallest, so a
+        // short column does not hang at the top beside a long one.
+        // Interfaces and groups line up with what they connect to.
+        const TOP = 24;
+        const boxH = (side, b) => (isFolded(side, "hook:" + b.f.hook) ? HH : HH + (b.rules.length + 1) * RH + PAD);
+        const chainH = (side, id) => {
+            const n = m.nodes[id];
+            const rows = n.kind === "ft" ? 1 : n.info.rules.length + 1;
+            return isFolded(side, id) && !n.missing ? HH : HH + rows * RH + PAD;
+        };
+        const stack = hs => (hs.length ? hs.reduce((a, b) => a + b, 0) + GAP * (hs.length - 1) : 0);
+        const colH = {
+            hookL: stack(boxes.L.map(b => boxH("L", b))), hookR: stack(boxes.R.map(b => boxH("R", b))),
+            chainL: stack(order.L.map(id => chainH("L", id))), chainR: stack(order.R.map(id => chainH("R", id))),
+        };
+        const tallest = Math.max(colH.hookL, colH.hookR, colH.chainL, colH.chainR);
+        const startY = c => TOP + Math.round((tallest - colH[c]) / 2);
+
         // Hook boxes and their rule rows.
         const hookBottom = {};
         ["L", "R"].forEach(side => {
-            let y = 24;
+            let y = startY("hook" + side);
             boxes[side].forEach(b => {
                 const id = "hook:" + b.f.hook, key = K(side, id), fold = isFolded(side, id);
                 const h = fold ? HH : HH + (b.rules.length + 1) * RH + PAD;
@@ -365,23 +397,9 @@
             hookBottom[side] = y;
         });
 
-        // Chains (and, on the right, flowtables) per side, in first-use order.
-        const order = { L: [], R: [] };
-        ["L", "R"].forEach(side => boxes[side].forEach(b => b.rules.forEach(r => {
-            const id = r.action === "jump" ? "chain:" + r.target : r.action === "offload" ? "ft:" + r.target : null;
-            if (id && m.nodes[id] && !order[side].includes(id)) {
-                order[side].push(id);
-            }
-        })));
-        Object.values(m.nodes).forEach(n => {
-            if ((n.kind === "chain" || n.kind === "ft") && !order.L.includes(n.id) && !order.R.includes(n.id)) {
-                order.R.push(n.id); // orphans and unused flowtables
-            }
-        });
-        order.R.sort((a, b) => (a.startsWith("ft:") ? 0 : 1) - (b.startsWith("ft:") ? 0 : 1));
         const chainBottom = {};
         ["L", "R"].forEach(side => {
-            let y = 24;
+            let y = startY("chain" + side);
             order[side].forEach(id => {
                 const n = m.nodes[id];
                 const rows = n.kind === "ft" ? 1 : n.info.rules.length + 1;
@@ -886,12 +904,19 @@
                 lay(cols[c]);
             });
         }
-        // Pull every column back up so its first node starts at the top.
+        // Pull every column up to the top, then centre each against the
+        // tallest so short columns do not cluster at the top.
         cols.forEach(col => {
             if (col.length) {
                 const lift = Y[col[0].id] - TOP;
                 col.forEach(n => (Y[n.id] -= lift));
             }
+        });
+        const span = col => (col.length ? Y[col[col.length - 1].id] - Y[col[0].id] : 0);
+        const tallestSpan = Math.max(...cols.map(span));
+        cols.forEach(col => {
+            const down = Math.round((tallestSpan - span(col)) / 2);
+            col.forEach(n => (Y[n.id] += down));
         });
         const colW = cols.map(col => Math.max(0, ...col.map(widthOf)));
         const colX = [];
