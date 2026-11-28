@@ -303,72 +303,131 @@
     }
 
     // ------------------------------------------------------------------
-    // A. Packet flow: interfaces -> hooks (filter rules) -> chains -> groups
+    // A. Packet flow, mirrored around the interfaces:
+    //   outbound groups | outbound chains | outbound rules | INTERFACES |
+    //   inbound rules | inbound chains | inbound groups
+    // A rule is outbound when it matches an outbound interface, or sits on
+    // the output hook; everything else (inbound, no interface, offload) is
+    // inbound. Without outbound rules the left half is left out. A chain or
+    // group used from both sides is drawn on both; both copies light up.
     // ------------------------------------------------------------------
     function viewFlow(m) {
-        const X = { if: 16, hook: 210, chain: 560, grp: 930 };
-        const W = { if: 150, hook: 260, chain: 290, grp: 170 };
-        const HH = 30, RH = 22, PAD = 6, GAP = 22;
+        const W = { if: 150, hook: 250, chain: 280, grp: 170 };
+        const HH = 30, RH = 22, PAD = 6, GAP = 22, CG = 46;
         const pos = {};
         const HOOK_SUB = { forward: "routed through the router", input: "to the router itself", output: "from the router itself" };
+        const sideOf = (f, r) => (f.hook === "output" || (r && r.direction === "outbound") ? "L" : "R");
+        const hasL = m.F.filters.some(f => f.rules.some(r => sideOf(f, r) === "L"));
+        const isFolded = (side, id) => folded.has(`${m.fam}|${side}|${id}`);
+        const K = (side, id) => side + "|" + id;
 
-        let y = 24;
-        // A folded box is just its header; its rows' links meet the header.
-        const isFolded = id => folded.has(m.fam + "|" + id);
+        // Hook boxes per side.
+        const boxes = { L: [], R: [] };
         m.F.filters.forEach(f => {
-            const id = "hook:" + f.hook;
-            const fold = isFolded(id);
-            const h = fold ? HH : HH + (f.rules.length + 1) * RH + PAD;
-            pos[id] = { x: X.hook, y: y, w: W.hook, h: h, fold: fold };
-            f.rules.forEach((r, i) => {
-                const ry = y + HH + i * RH;
-                pos[`rule:${f.hook}:${r.n}`] = fold
-                    ? { x: X.hook, y: y, w: W.hook, h: 0, cy: y + HH / 2 }
-                    : { x: X.hook, y: ry, w: W.hook, h: RH, cy: ry + RH / 2 };
-            });
-            y += h + GAP;
+            const L = f.rules.filter(r => sideOf(f, r) === "L");
+            const R = f.rules.filter(r => sideOf(f, r) === "R");
+            const leftHome = hasL && f.hook === "output";
+            if (R.length || (!L.length && !leftHome)) {
+                boxes.R.push({ f: f, rules: R });
+            }
+            if (hasL && (L.length || (!R.length && leftHome))) {
+                boxes.L.push({ f: f, rules: L });
+            }
         });
-        const hookBottom = y;
 
-        // chains column: flowtables first, then chains in first-reference order
-        const order = [];
-        m.F.filters.forEach(f => f.rules.forEach(r => {
-            const id = r.action === "jump" ? "chain:" + r.target : r.action === "offload" ? "ft:" + r.target : null;
-            if (id && m.nodes[id] && !order.includes(id)) {
-                order.push(id);
-            }
-        }));
-        Object.values(m.nodes).forEach(n => {
-            if (n.kind === "chain" && !order.includes(n.id)) {
-                order.push(n.id);
-            }
+        // Columns, outermost left to outermost right.
+        const cols = hasL ? ["grpL", "chainL", "hookL", "if", "hookR", "chainR", "grpR"] : ["if", "hookR", "chainR", "grpR"];
+        const X = {};
+        let cx = 16;
+        cols.forEach(c => {
+            X[c] = cx;
+            cx += W[c.replace(/[LR]$/, "")] + CG;
         });
-        Object.values(m.nodes).forEach(n => {
-            if (n.kind === "ft" && !order.includes(n.id)) {
-                order.push(n.id);
-            }
-        });
-        order.sort((a, b) => (a.startsWith("ft:") ? 0 : 1) - (b.startsWith("ft:") ? 0 : 1));
-        y = 24;
-        order.forEach(id => {
-            const n = m.nodes[id];
-            const rows = n.kind === "ft" ? 1 : n.info.rules.length + 1;
-            const fold = isFolded(id) && !n.missing;
-            const h = fold ? HH : HH + rows * RH + PAD;
-            pos[id] = { x: X.chain, y: y, w: W.chain, h: h, cy: y + HH / 2, fold: fold };
-            if (n.kind === "chain") {
-                n.info.rules.forEach((r, i) => {
+        const width = cx - CG + 16;
+
+        // Hook boxes and their rule rows.
+        const hookBottom = {};
+        ["L", "R"].forEach(side => {
+            let y = 24;
+            boxes[side].forEach(b => {
+                const id = "hook:" + b.f.hook, key = K(side, id), fold = isFolded(side, id);
+                const h = fold ? HH : HH + (b.rules.length + 1) * RH + PAD;
+                const x = X["hook" + side];
+                pos[key] = { x: x, y: y, w: W.hook, h: h, fold: fold, side: side };
+                b.rules.forEach((r, i) => {
                     const ry = y + HH + i * RH;
-                    pos[`crule:${n.label}:${r.n}`] = fold
-                        ? { x: X.chain, y: y, w: W.chain, h: 0, cy: y + HH / 2 }
-                        : { x: X.chain, y: ry, w: W.chain, h: RH, cy: ry + RH / 2 };
+                    pos[K(side, `rule:${b.f.hook}:${r.n}`)] = fold
+                        ? { x: x, y: y, w: W.hook, h: 0, cy: y + HH / 2 }
+                        : { x: x, y: ry, w: W.hook, h: RH, cy: ry + RH / 2 };
+                });
+                y += h + GAP;
+            });
+            hookBottom[side] = y;
+        });
+
+        // Chains (and, on the right, flowtables) per side, in first-use order.
+        const order = { L: [], R: [] };
+        ["L", "R"].forEach(side => boxes[side].forEach(b => b.rules.forEach(r => {
+            const id = r.action === "jump" ? "chain:" + r.target : r.action === "offload" ? "ft:" + r.target : null;
+            if (id && m.nodes[id] && !order[side].includes(id)) {
+                order[side].push(id);
+            }
+        })));
+        Object.values(m.nodes).forEach(n => {
+            if ((n.kind === "chain" || n.kind === "ft") && !order.L.includes(n.id) && !order.R.includes(n.id)) {
+                order.R.push(n.id); // orphans and unused flowtables
+            }
+        });
+        order.R.sort((a, b) => (a.startsWith("ft:") ? 0 : 1) - (b.startsWith("ft:") ? 0 : 1));
+        const chainBottom = {};
+        ["L", "R"].forEach(side => {
+            let y = 24;
+            order[side].forEach(id => {
+                const n = m.nodes[id];
+                const rows = n.kind === "ft" ? 1 : n.info.rules.length + 1;
+                const fold = isFolded(side, id) && !n.missing;
+                const h = fold ? HH : HH + rows * RH + PAD;
+                const x = X["chain" + side];
+                pos[K(side, id)] = { x: x, y: y, w: W.chain, h: h, cy: y + HH / 2, fold: fold, side: side };
+                if (n.kind === "chain") {
+                    n.info.rules.forEach((r, i) => {
+                        const ry = y + HH + i * RH;
+                        pos[K(side, `crule:${n.label}:${r.n}`)] = fold
+                            ? { x: x, y: y, w: W.chain, h: 0, cy: y + HH / 2 }
+                            : { x: x, y: ry, w: W.chain, h: RH, cy: ry + RH / 2 };
+                    });
+                }
+                y += h + GAP;
+            });
+            chainBottom[side] = y;
+        });
+
+        // Which side each drawn edge lives on: rule edges by the rule's side,
+        // group uses by every side its chain is drawn on.
+        const ruleSide = {};
+        ["L", "R"].forEach(side => boxes[side].forEach(b => b.rules.forEach(r => (ruleSide[`rule:${b.f.hook}:${r.n}`] = side))));
+        const drawn = []; // {e, side}
+        m.edges.forEach(e => {
+            if (e.k === "contain") {
+                return;
+            }
+            if (e.k === "bound" || e.k === "jump" || e.k === "offload") {
+                const rid = e.k === "bound" ? e.b : e.a;
+                if (ruleSide[rid]) {
+                    drawn.push({ e: e, side: ruleSide[rid] });
+                }
+            } else if (e.k === "uses") {
+                const chainId = "chain:" + m.nodes[e.a].info.chain;
+                ["L", "R"].forEach(side => {
+                    if (pos[K(side, chainId)]) {
+                        drawn.push({ e: e, side: side });
+                    }
                 });
             }
-            y += h + GAP;
         });
-        const chainBottom = y;
 
-        // Side columns sit level with what they connect to, then de-overlap.
+        // Groups per side, level with the rows that use them; unused ones on
+        // the right.
         function place(ids, x, w, h, want) {
             const items = ids.map(id => ({ id: id, y: want(id) })).sort((a, b) => a.y - b.y);
             let last = 14;
@@ -380,60 +439,89 @@
             });
             return last;
         }
+        const avg = arr => (arr.length ? arr.reduce((s, v) => s + v, 0) / arr.length : 1e9);
+        const grpIds = Object.values(m.nodes).filter(n => n.kind === "group").map(n => n.id);
+        const grpBottom = {};
+        ["L", "R"].forEach(side => {
+            if (!X["grp" + side]) {
+                grpBottom[side] = 0;
+                return;
+            }
+            const here = grpIds.filter(id => drawn.some(d => d.side === side && d.e.b === id) || (side === "R" && !drawn.some(d => d.e.b === id)));
+            grpBottom[side] = place(here.map(id => K(side, id)), X["grp" + side], W.grp, 44,
+                key => avg(drawn.filter(d => d.side === side && K(side, d.e.b) === key && pos[K(side, d.e.a)]).map(d => pos[K(side, d.e.a)].cy)));
+        });
         const ifIds = Object.values(m.nodes).filter(n => n.kind === "if").map(n => n.id);
         const ifBottom = place(ifIds, X.if, W.if, 46,
-            id => avg(m.edges.filter(e => e.a === id && pos[e.b]).map(e => pos[e.b].cy)));
-        const grpIds = Object.values(m.nodes).filter(n => n.kind === "group").map(n => n.id);
-        const grpBottom = place(grpIds, X.grp, W.grp, 44,
-            id => avg(m.edges.filter(e => e.b === id && pos[e.a]).map(e => pos[e.a].cy)));
+            id => avg(drawn.filter(d => d.e.a === id && pos[K(d.side, d.e.b)]).map(d => pos[K(d.side, d.e.b)].cy)));
 
-        const width = X.grp + W.grp + 16;
-        const height = Math.max(hookBottom, chainBottom, ifBottom + 20, grpBottom + 20, 200);
+        const height = Math.max(hookBottom.L || 0, hookBottom.R, chainBottom.L || 0, chainBottom.R, ifBottom + 20, grpBottom.L + 20, grpBottom.R + 20, 200);
         const svg = newSvg(width, height);
         const gE = S("g", {}, svg);
         const gN = S("g", {}, svg);
         const gD = S("g", { class: "dots" }, svg);
 
-        [["Interfaces", X.if], ["Filters (hooks)", X.hook], ["Chains", X.chain], ["Groups", X.grp]].forEach(p => T(gN, p[1], 12, p[0].toUpperCase(), "muted small"));
+        const TITLES = { grpL: "Groups", chainL: "Chains", hookL: "Outbound rules", if: "Interfaces", hookR: hasL ? "Inbound rules" : "Filters (hooks)", chainR: "Chains", grpR: "Groups" };
+        cols.forEach(c => T(gN, X[c], 12, TITLES[c].toUpperCase(), "muted small"));
 
-        m.edges.forEach(e => {
-            const A = pos[e.a], B = pos[e.b];
-            if (!A || !B || e.k === "contain") {
+        // Curves that leave a box sideways toward its neighbour column.
+        const curveR = (x1, y1, x2, y2) => {
+            const dx = Math.max(30, (x2 - x1) / 2);
+            return `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}`;
+        };
+        const curveL = (x1, y1, x2, y2) => {
+            const dx = Math.max(30, (x1 - x2) / 2);
+            return `M${x1},${y1} C${x1 - dx},${y1} ${x2 + dx},${y2} ${x2},${y2}`;
+        };
+        // End points: right side runs left -> right, left side right -> left.
+        const ends = (d) => {
+            const e = d.e, R = d.side === "R";
+            const A = e.k === "bound" ? pos[e.a] : pos[K(d.side, e.a)];
+            const B = pos[K(d.side, e.b)];
+            if (!A || !B) {
+                return null;
+            }
+            return R ? [A.x + A.w, A.cy, B.x, B.cy] : [A.x, A.cy, B.x + B.w, B.cy];
+        };
+        drawn.forEach(d => {
+            const p = ends(d);
+            if (!p) {
                 return;
             }
-            const d = curve(A.x + A.w, A.cy, B.x, B.cy);
-            S("path", { d: d, class: `e e-${e.k}${e.dis ? " e-dis" : ""}`, "data-a": e.a, "data-b": e.b, "marker-end": e.k === "bound" ? null : `url(#viz-ar-${e.k})` }, gE);
+            const path = (d.side === "R" ? curveR : curveL).apply(null, p);
+            S("path", { d: path, class: `e e-${d.e.k}${d.e.dis ? " e-dis" : ""}`, "data-a": d.e.a, "data-b": d.e.b, "marker-end": d.e.k === "bound" ? null : `url(#viz-ar-${d.e.k})` }, gE);
         });
 
-        // Packets: interface -> rule -> chain (or flowtable), one path each.
+        // Packets start on the interface and run out through rule and chain:
+        // rightward for inbound rules, leftward for outbound.
         const motion = [];
-        m.F.filters.forEach(f => f.rules.forEach(r => {
+        ["L", "R"].forEach(side => boxes[side].forEach(b => b.rules.forEach(r => {
             if (r.disabled) {
                 return;
             }
-            const R = pos[`rule:${f.hook}:${r.n}`];
-            const tgt = pos[(r.action === "jump" ? "chain:" : "ft:") + r.target];
+            const R = pos[K(side, `rule:${b.f.hook}:${r.n}`)];
+            const tgt = pos[K(side, (r.action === "jump" ? "chain:" : "ft:") + r.target)];
             if (!R || !tgt) {
                 return;
             }
-            // Across a folded box, packets run along the header's bottom edge
-            // rather than through its text.
+            // Across a folded box, packets run along the header's bottom edge.
             const ry = R.h ? R.cy : R.y + HH;
-            const tail = " L" + (R.x + R.w) + "," + ry + " " + curve(R.x + R.w, ry, tgt.x, tgt.cy).replace(/^M[^C]+/, "");
+            const right = side === "R";
+            const enter = right ? R.x : R.x + R.w, leave = right ? R.x + R.w : R.x;
+            const toTgt = (right ? curveR(leave, ry, tgt.x, tgt.cy) : curveL(leave, ry, tgt.x + tgt.w, tgt.cy)).replace(/^M[^C]+/, "");
+            const from = i => (right ? curveR(i.x + i.w, i.cy, enter, ry) : curveL(i.x, i.cy, enter, ry));
             if (r.action === "jump" && r.interface && pos["if:" + r.interface]) {
-                const I = pos["if:" + r.interface];
-                motion.push({ d: curve(I.x + I.w, I.cy, R.x, ry) + tail, color: ifColor(m.nodes["if:" + r.interface].info) });
+                motion.push({ d: from(pos["if:" + r.interface]) + ` L${leave},${ry} ` + toTgt, color: ifColor(m.nodes["if:" + r.interface].info) });
             } else if (r.action === "offload") {
                 const ft = m.nodes["ft:" + r.target];
                 (ft ? ft.info.interfaces : []).forEach(i => {
-                    const I = pos["if:" + i];
-                    if (I) {
-                        motion.push({ d: curve(I.x + I.w, I.cy, R.x, ry) + tail, color: "var(--info)", fast: true });
+                    if (pos["if:" + i]) {
+                        motion.push({ d: from(pos["if:" + i]) + ` L${leave},${ry} ` + toTgt, color: "var(--info)", fast: true });
                     }
                 });
             }
-        }));
-        motion.slice(0, 60).forEach((p, i) => {
+        })));
+        motion.slice(0, 80).forEach((p, i) => {
             const pid = `viz-mp-${m.fam}-${i}`;
             S("path", { id: pid, d: p.d, fill: "none", stroke: "none" }, gD);
             for (let k = 0; k < 2; k++) {
@@ -447,11 +535,11 @@
             ? S("rect", { x: P.x, y: P.y, width: P.w, height: HH, rx: 4, class: "box-head" }, g)
             : S("path", { d: `M${P.x},${P.y + 4} a4,4 0 0 1 4,-4 h${P.w - 8} a4,4 0 0 1 4,4 v${HH - 4} h${-P.w} z`, class: "box-head" }, g));
         // Up caret folds a box to its header, down caret unfolds it.
-        const caret = (g, P, id, label) => {
-            const c = S("g", { class: "fold", "data-fold": id, tabindex: 0, role: "button", "aria-expanded": String(!P.fold), "aria-label": `${P.fold ? "Expand" : "Collapse"} ${label}` }, g);
+        const caret = (g, P, key, label) => {
+            const c = S("g", { class: "fold", "data-fold": key, tabindex: 0, role: "button", "aria-expanded": String(!P.fold), "aria-label": `${P.fold ? "Expand" : "Collapse"} ${label}` }, g);
             S("rect", { x: P.x + P.w - 26, y: P.y + 4, width: 22, height: 22, rx: 3, class: "fold-hit" }, c);
-            const cx = P.x + P.w - 15, cy = P.y + HH / 2;
-            S("path", { d: P.fold ? `M${cx - 5},${cy - 2.5} L${cx},${cy + 2.5} L${cx + 5},${cy - 2.5}` : `M${cx - 5},${cy + 2.5} L${cx},${cy - 2.5} L${cx + 5},${cy + 2.5}`, class: "fold-caret" }, c);
+            const ccx = P.x + P.w - 15, ccy = P.y + HH / 2;
+            S("path", { d: P.fold ? `M${ccx - 5},${ccy - 2.5} L${ccx},${ccy + 2.5} L${ccx + 5},${ccy - 2.5}` : `M${ccx - 5},${ccy + 2.5} L${ccx},${ccy - 2.5} L${ccx + 5},${ccy + 2.5}`, class: "fold-caret" }, c);
         };
 
         ifIds.forEach(id => {
@@ -459,24 +547,29 @@
             const g = S("g", { "data-node": id, class: i.known === false ? "missing" : "" }, gN);
             S("rect", { x: P.x, y: P.y, width: P.w, height: P.h, rx: 4, class: "box" }, g);
             S("rect", { x: P.x, y: P.y, width: 5, height: P.h, rx: 2, style: `fill: ${ifColor(i)}` }, g);
+            if (hasL) {
+                S("rect", { x: P.x + P.w - 5, y: P.y, width: 5, height: P.h, rx: 2, style: `fill: ${ifColor(i)}` }, g);
+            }
             T(g, P.x + 14, P.y + 19, trunc(n.label, 12), "mono head");
-            T(g, P.x + P.w - 8, P.y + 19, trunc(ifLabel(i), 12), "small muted", { "text-anchor": "end" });
+            T(g, P.x + P.w - (hasL ? 12 : 8), P.y + 19, trunc(ifLabel(i), 12), "small muted", { "text-anchor": "end" });
             T(g, P.x + 14, P.y + 36, trunc(i.description || "", 22), "small muted");
         });
 
-        m.F.filters.forEach(f => {
-            const P = pos["hook:" + f.hook];
-            const g = S("g", { "data-node": "hook:" + f.hook }, gN);
+        ["L", "R"].forEach(side => boxes[side].forEach(b => {
+            const f = b.f, id = "hook:" + f.hook, P = pos[K(side, id)];
+            const g = S("g", { "data-node": id }, gN);
             S("rect", { x: P.x, y: P.y, width: P.w, height: P.h, rx: 4, class: "box" }, g);
             head(g, P);
             T(g, P.x + 10, P.y + 19, f.hook, "head");
-            T(g, P.x + 70, P.y + 19, P.fold ? `${f.rules.length} rule${f.rules.length === 1 ? "" : "s"} · default ${f.default}` : HOOK_SUB[f.hook] || "", "small muted");
-            caret(g, P, "hook:" + f.hook, f.hook + " filter");
+            const sub = P.fold ? `${b.rules.length} rule${b.rules.length === 1 ? "" : "s"} · default ${f.default}`
+                : hasL && f.hook === "forward" ? `routed through · ${side === "L" ? "outbound" : "inbound"}` : HOOK_SUB[f.hook] || "";
+            T(g, P.x + 70, P.y + 19, trunc(sub, 30), "small muted");
+            caret(g, P, K(side, id), `${f.hook} ${side === "L" ? "outbound" : ""} filter`);
             if (P.fold) {
                 return;
             }
-            f.rules.forEach(r => {
-                const R = pos[`rule:${f.hook}:${r.n}`];
+            b.rules.forEach(r => {
+                const R = pos[K(side, `rule:${f.hook}:${r.n}`)];
                 const rg = S("g", { "data-node": `rule:${f.hook}:${r.n}`, class: r.disabled ? "disabled" : "" }, gN);
                 S("rect", { x: R.x + 1, y: R.y, width: R.w - 2, height: RH, class: "row-hit" }, rg);
                 T(rg, R.x + 10, R.cy + 4, String(r.n), "mono muted");
@@ -485,33 +578,33 @@
                 const where = r.disabled ? "disabled" : r.interface ? `${r.direction === "outbound" ? "out" : "in"} ${r.interface}` : "any";
                 T(rg, R.x + R.w - 10, R.cy + 4, trunc(where, 14), "small muted", { "text-anchor": "end" });
             });
-            const dy = P.y + HH + f.rules.length * RH + RH / 2;
+            const dy = P.y + HH + b.rules.length * RH + RH / 2;
             T(g, P.x + 10, dy + 4, "default", "small muted");
             badge(g, P.x + 100, dy, f.default, 50);
-            if (!f.rules.length) {
+            if (!b.rules.length) {
                 T(g, P.x + 160, dy + 4, "no rules", "small muted");
             }
-        });
+        }));
 
-        order.forEach(id => {
-            const n = m.nodes[id], P = pos[id];
+        ["L", "R"].forEach(side => order[side].forEach(id => {
+            const n = m.nodes[id], P = pos[K(side, id)];
             const g = S("g", { "data-node": id, class: [n.kind === "ft" ? "ft" : "", n.orphan ? "orphan" : "", n.missing ? "missing" : ""].join(" ") }, gN);
             S("rect", { x: P.x, y: P.y, width: P.w, height: P.h, rx: 4, class: "box" }, g);
             head(g, P);
-            T(g, P.x + 10, P.y + 19, trunc(n.label, 22), "mono head");
+            T(g, P.x + 10, P.y + 19, trunc(n.label, 20), "mono head");
             const rx = n.missing ? P.x + P.w - 10 : P.x + P.w - 32;
             if (!n.missing) {
-                caret(g, P, id, n.label);
+                caret(g, P, K(side, id), n.label);
             }
             if (n.kind === "ft") {
                 T(g, rx, P.y + 19, n.missing ? "⚠ not defined" : "flowtable · fast path", n.missing ? "warn" : "small muted", { "text-anchor": "end" });
                 if (!P.fold) {
-                    T(g, P.x + 10, P.y + HH + RH / 2 + 4, trunc(n.info.interfaces.join("  ⇄  "), 40), "mono ref");
+                    T(g, P.x + 10, P.y + HH + RH / 2 + 4, trunc(n.info.interfaces.join("  ⇄  "), 38), "mono ref");
                 }
                 return;
             }
             let note = n.missing ? "⚠ not defined" : n.orphan ? "⚠ nothing jumps here" : `${n.info.rules.length} rule${n.info.rules.length === 1 ? "" : "s"}`;
-            if (P.fold && !n.orphan) {
+            if (P.fold && !n.orphan && !n.missing) {
                 note += ` · default ${n.info.default}`;
             }
             T(g, rx, P.y + 19, note, n.missing || n.orphan ? "warn" : "small muted", { "text-anchor": "end" });
@@ -519,13 +612,13 @@
                 return;
             }
             n.info.rules.forEach(r => {
-                const R = pos[`crule:${n.label}:${r.n}`];
+                const R = pos[K(side, `crule:${n.label}:${r.n}`)];
                 const rg = S("g", { "data-node": `crule:${n.label}:${r.n}`, class: r.disabled ? "disabled" : "" }, gN);
                 S("rect", { x: R.x + 1, y: R.y, width: R.w - 2, height: RH, class: "row-hit" }, rg);
                 T(rg, R.x + 10, R.cy + 4, String(r.n), "mono muted");
                 badge(rg, R.x + 38, R.cy, r.action, 54);
                 const h = trunc(hint(r), 16);
-                T(rg, R.x + 100, R.cy + 4, trunc(r.description || (h ? "" : `rule ${r.n}`), Math.max(8, 27 - Math.ceil(h.length * 1.05))), "");
+                T(rg, R.x + 100, R.cy + 4, trunc(r.description || (h ? "" : `rule ${r.n}`), Math.max(8, 26 - Math.ceil(h.length * 1.05))), "");
                 T(rg, R.x + R.w - 10, R.cy + 4, h, "mono small muted", { "text-anchor": "end" });
             });
             if (!n.missing) {
@@ -533,10 +626,14 @@
                 T(g, P.x + 10, dy + 4, "default", "small muted");
                 badge(g, P.x + 100, dy, n.info.default, 50);
             }
-        });
+        }));
 
-        grpIds.forEach(id => {
-            const n = m.nodes[id], P = pos[id], gr = n.info;
+        ["L", "R"].forEach(side => grpIds.forEach(id => {
+            const P = pos[K(side, id)];
+            if (!P) {
+                return;
+            }
+            const n = m.nodes[id], gr = n.info;
             const g = S("g", { "data-node": id, class: (n.orphan ? "orphan" : "") + (n.missing ? " missing" : "") }, gN);
             S("rect", { x: P.x, y: P.y, width: P.w, height: P.h, rx: 12, class: "box grp" }, g);
             T(g, P.x + 12, P.y + 18, trunc(n.label, 22), "mono ref");
@@ -552,7 +649,7 @@
                 sub = `${gr.type} · used by ${m.fam === "ipv4" ? "IPv6" : "IPv4"}`;
             }
             T(g, P.x + 12, P.y + 34, sub, cls);
-        });
+        }));
 
         wireHighlight(svg, m.edges, false);
         svg.querySelectorAll("[data-fold]").forEach(c => {
@@ -576,17 +673,19 @@
                 }
             });
         });
-        return {
-            el: svg, svg: true, legend: [
-                ["line", "var(--muted)", "interface bound to filter rule"], ["line", "var(--accent)", "jump to chain"],
-                ["line", "var(--ref)", "rule uses group"], ["dash", "var(--info)", "offload to flowtable"],
-                ["box", "var(--warn)", "unused, orphan or not defined"], ["text", "", "dots = packets, coloured by interface type"],
-            ],
-        };
+        const legend = [
+            ["line", "var(--muted)", "interface bound to filter rule"], ["line", "var(--accent)", "jump to chain"],
+            ["line", "var(--ref)", "rule uses group"], ["dash", "var(--info)", "offload to flowtable"],
+            ["box", "var(--warn)", "unused, orphan or not defined"], ["text", "", "dots = packets, coloured by interface type"],
+        ];
+        if (hasL) {
+            legend.push(["text", "", "left of the interfaces: outbound rules (and the output hook); right: inbound"]);
+        }
+        return { el: svg, svg: true, legend: legend };
     }
 
     // ------------------------------------------------------------------
-    // B. Reference map: entities only, small deterministic force layout
+    // B. Reference map: entities only, in fixed columns
     // ------------------------------------------------------------------
     function viewMap(m) {
         const nodes = Object.values(m.nodes).filter(n => ["if", "hook", "chain", "group", "ft"].includes(n.kind));
@@ -1177,12 +1276,15 @@
             }
             Object.values(model.nodes).forEach(n => {
                 if (n.kind === "hook" || ((n.kind === "chain" || n.kind === "ft") && !n.missing)) {
-                    const key = fam + "|" + n.id;
-                    if (b.dataset.foldAll === "collapse") {
-                        folded.add(key);
-                    } else {
-                        folded.delete(key);
-                    }
+                    // A box may be drawn on either side of the interfaces.
+                    ["L", "R"].forEach(side => {
+                        const key = `${fam}|${side}|${n.id}`;
+                        if (b.dataset.foldAll === "collapse") {
+                            folded.add(key);
+                        } else {
+                            folded.delete(key);
+                        }
+                    });
                 }
             });
             saveFolded();
