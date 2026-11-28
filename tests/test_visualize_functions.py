@@ -246,3 +246,78 @@ def test_rule_label_falls_back_to_match():
     assert rule_label(r) == "udp @DNS from 10.0.0.1"
     assert rule_label({"n": "7", "description": "", "protocol": "", "dport": None,
                        "src": None, "dst": None}) == "rule 7"
+
+
+# --- interface addresses ------------------------------------------------------
+
+from package.visualize_functions import interface_networks, parse_networks  # noqa: E402
+
+
+def _addressed():
+    doc = _doc()
+    addrs = {"eth1": ["10.1.0.1/24", "fd00:1::1/64"], "eth2": ["10.2.0.1/24"], "pppoe0": ["dhcp"]}
+    for i in doc["interfaces"]:
+        i["addresses"] = addrs[i["name"]]
+    return doc
+
+
+def test_parse_networks_and_interface_networks():
+    import ipaddress as ip
+    assert parse_networks(["10.0.0.1", "10.1.0.0/24", "", "fd00::/64"], 4) == [
+        ip.ip_network("10.0.0.1/32"), ip.ip_network("10.1.0.0/24")]
+    assert parse_networks(["10.0.0.0-10.0.0.3"], 4) == [ip.ip_network("10.0.0.0/30")]
+    assert parse_networks(["!10.0.0.0/8"], 4) is None
+    assert parse_networks(["not-an-ip"], 4) is None
+    assert interface_networks(["10.1.0.1/24", "dhcpv6", "junk"], 4) == ([ip.ip_network("10.1.0.0/24")], False)
+    assert interface_networks(["dhcp"], 4) == ([], True)
+
+
+def test_addresses_carried_in_model():
+    ifs = {i["name"]: i["addresses"] for i in build_model(_addressed())["interfaces"]}
+    assert ifs["eth1"] == ["10.1.0.1/24", "fd00:1::1/64"] and ifs["pppoe0"] == ["dhcp"]
+    z = build_model(_addressed())["families"]["ipv4"]["zones"]
+    assert z["networks"] == {"eth1": ["10.1.0.0/24"], "eth2": ["10.2.0.0/24"], "pppoe0": []}
+
+
+def test_destination_limit_covering_a_whole_subnet_decides():
+    c = build_model(_addressed())["families"]["ipv4"]["zones"]["cells"]
+    # LAN_NETS is exactly eth1's subnet, so DMZ to LAN is dropped outright.
+    dmz_lan = c["eth2>eth1"]
+    assert dmz_lan["verdict"] == "replies" and dmz_lan["exceptions"] == []
+    assert any("everything else dropped" in w for w in dmz_lan["why"])
+
+
+def test_limit_inside_other_interfaces_skips_the_wan():
+    c = build_model(_addressed())["families"]["ipv4"]["zones"]["cells"]
+    # LAN_NETS sits behind eth1, so it cannot be out on pppoe0: the drop is skipped.
+    dmz_wan = c["eth2>pppoe0"]
+    assert dmz_wan["verdict"] == "limited" and dmz_wan["exceptions"] == []
+    assert "Rule 20 (No DMZ to LAN) does not apply: @LAN_NETS is not in pppoe0's networks." in dmz_wan["why"]
+    assert any("stands for everything not behind another interface" in n for n in dmz_wan["notes"])
+    # MGMT (10.1.0.10) lives behind eth1, so SSH from it cannot arrive on pppoe0.
+    wan_router = c["pppoe0>router"]
+    assert wan_router["verdict"] == "replies" and wan_router["services"] == []
+
+
+def test_partial_cover_still_counts_as_some():
+    doc = _addressed()
+    doc["ipv4"]["chains"]["LAN_IN"] = _chain(
+        "drop", _cr("10", "accept", "Admin box", source_address_type="address", source_address="10.1.0.10"))
+    c = build_model(doc)["families"]["ipv4"]["zones"]["cells"]
+    assert c["eth1>eth2"]["verdict"] == "limited" and c["eth1>eth2"]["services"] == ["Admin box"]
+    # A source address eth1 cannot hold does not apply.
+    doc["ipv4"]["chains"]["LAN_IN"]["10"]["source_address"] = "10.2.0.9"
+    c = build_model(doc)["families"]["ipv4"]["zones"]["cells"]
+    assert c["eth1>eth2"]["verdict"] == "blocked"
+
+
+def test_router_addresses_and_ipv6():
+    doc = _addressed()
+    doc["ipv4"]["chains"]["WAN_LOCAL"]["30"] = {
+        "action": "accept", "description": "To eth1 IP", "dest_address_type": "address",
+        "dest_address": "10.1.0.1"}
+    doc["ipv4"]["chains"]["WAN_LOCAL"]["rule-order"].append("30")
+    c = build_model(doc)["families"]["ipv4"]["zones"]["cells"]
+    assert c["pppoe0>router"]["services"] == ["To eth1 IP"]
+    z6 = build_model(doc)["families"]["ipv6"]["zones"]
+    assert z6["networks"]["eth1"] == ["fd00:1::/64"] and z6["networks"]["eth2"] == []

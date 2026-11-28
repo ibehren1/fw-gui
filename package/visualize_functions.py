@@ -15,6 +15,7 @@ and under test, so the browser only lays things out:
 The model is read-only and never written back.
 """
 
+import ipaddress
 import logging
 import re
 
@@ -47,6 +48,10 @@ REFERENCEABLE_GROUP_TYPES = set(RULE_GROUP_TYPES.values())
 ROUTER = "router"
 
 PAST = {"accept": "accepted", "drop": "dropped", "reject": "rejected"}
+
+# Interface address values that mean "assigned at run time" (VyOS keywords),
+# and the IP version each one assigns.
+DYNAMIC_ADDRESSES = {"dhcp": 4, "dhcpv6": 6}
 
 
 # ----------------------------------------------------------------------------
@@ -165,6 +170,143 @@ def rule_label(rule):
 # ----------------------------------------------------------------------------
 # Zone matrix
 # ----------------------------------------------------------------------------
+class _Side:
+    """
+    One end of a zone-matrix cell: an interface or the router itself.
+
+    nets are the networks known to sit there (an interface's connected
+    subnets, or the router's own addresses as host routes). exact means that
+    list is complete: static addresses only, no dhcp/dhcpv6. An interface with
+    no static address stands for everything not behind another interface
+    (complement), which is how a WAN behaves.
+    """
+
+    def __init__(self, name, nets, exact, complement=(), note=None):
+        self.name = name
+        self.nets = list(nets)
+        self.exact = exact
+        self.complement = list(complement)
+        self.note = note
+
+
+def parse_networks(values, version):
+    """
+    Networks a list of address values covers, for one IP version.
+
+    Accepts addresses, CIDR networks and a-b ranges; values of the other IP
+    version are dropped. Returns None when any value cannot be judged (a
+    negation such as !10.0.0.0/8, or anything unparseable).
+    """
+    out = []
+    for value in values:
+        value = str(value).strip()
+        if not value:
+            continue
+        if value.startswith("!"):
+            return None
+        try:
+            if "-" in value:
+                first, last = (ipaddress.ip_address(v.strip()) for v in value.split("-", 1))
+                if first.version != last.version:
+                    return None
+                out.extend(ipaddress.summarize_address_range(first, last))
+            else:
+                out.append(ipaddress.ip_network(value, strict=False))
+        except (ValueError, TypeError):
+            return None
+    return [n for n in out if n.version == version]
+
+
+def interface_networks(addresses, version):
+    """(connected networks, dynamic?) for an interface's stored addresses."""
+    nets, dynamic = [], False
+    for a in addresses or []:
+        a = str(a).strip()
+        if a.lower() in DYNAMIC_ADDRESSES:
+            dynamic = dynamic or DYNAMIC_ADDRESSES[a.lower()] == version
+            continue
+        try:
+            iface = ipaddress.ip_interface(a)
+        except ValueError:
+            continue
+        if iface.version == version:
+            nets.append(iface.network)
+    return nets, dynamic
+
+
+def _sides(interfaces, version):
+    """The _Side for every interface name and for the router."""
+    known = {}
+    for i in interfaces:
+        nets, dynamic = interface_networks(i.get("addresses"), version)
+        known[i["name"]] = (nets, dynamic)
+    sides = {}
+    for name, (nets, dynamic) in known.items():
+        exact = bool(nets) and not dynamic
+        others = [n for other, (on, od) in known.items() if other != name and on and not od for n in on]
+        note = None
+        if not nets:
+            note = (f"{name} has no static IPv{version} address"
+                    + (" (it is assigned dynamically)" if dynamic else "")
+                    + ", so it stands for everything not behind another interface.")
+        elif dynamic:
+            note = f"{name} also gets a dynamic address, so its networks may be incomplete."
+        sides[name] = _Side(name, nets, exact, [] if nets else others, note)
+    router_ips = []
+    for i in interfaces:
+        for a in i.get("addresses") or []:
+            try:
+                ip = ipaddress.ip_interface(str(a).strip()).ip
+            except ValueError:
+                continue
+            if ip.version == version:
+                router_ips.append(ipaddress.ip_network(ip))
+    router_exact = bool(router_ips) and all(n and not d for n, d in known.values())
+    sides[ROUTER] = _Side(ROUTER, router_ips, router_exact)
+    return sides
+
+
+def _coverage(networks, side):
+    """
+    How much of a side a rule's address limit covers: "all", "some" or "none".
+
+    networks is the rule's limit from parse_networks (None: cannot judge).
+    """
+    if networks is None:
+        return "some"
+    if any(n.prefixlen == 0 for n in networks):
+        return "all"
+    if side.nets and side.exact:
+        if not any(n.overlaps(e) for n in networks for e in side.nets):
+            return "none"
+        if all(any(e.subnet_of(n) for n in networks) for e in side.nets):
+            return "all"
+        return "some"
+    if not side.nets and side.complement and networks:
+        if all(any(n.subnet_of(c) for c in side.complement) for n in networks):
+            return "none"
+    if not networks:
+        return "none"
+    return "some"
+
+
+class _Groups:
+    """Group values by (store, type, name), for address limits."""
+
+    def __init__(self, groups):
+        self.by_key = {(g["store"], g["type"], g["name"]): g for g in groups}
+
+    def networks(self, endpoint, version):
+        if endpoint["kind"] == "address":
+            return parse_networks([endpoint["value"]], version)
+        if endpoint["group_type"] not in ("address-group", "network-group"):
+            return None  # domain and MAC groups cannot be placed on a network
+        g = self.by_key.get((endpoint.get("store"), endpoint["group_type"], endpoint["value"]))
+        if g is None:
+            return None
+        return parse_networks(g["values"], version)
+
+
 def _filter_rule_matches(rule, hook, src, dst):
     """Does a filter jump rule catch traffic from src to dst on this hook?"""
     if rule["disabled"] or rule["action"] != "jump":
@@ -178,14 +320,18 @@ def _filter_rule_matches(rule, hook, src, dst):
     return hook in ("forward", "input") and iface == src
 
 
-def _chain_verdict(chain, why):
+def _chain_verdict(chain, ctx, why):
     """
-    Walks a chain's rules for traffic that has reached it.
+    Walks a chain's rules for traffic from ctx's source side to its
+    destination side.
 
-    Addresses are not known per interface, so a rule limited by address,
-    group, protocol or port is treated as applying to some traffic only:
-    accepts become listed services, drops and rejects become exceptions.
-    The first rule with no limits decides everything left, else the default.
+    A rule's source and destination limits are checked against the networks
+    known for each side: a limit that cannot reach a side skips the rule, one
+    covering the whole side does not narrow it. Anything still limited (by
+    protocol, port, or an address that only covers part of a side, or cannot
+    be placed) applies to some traffic only: accepts become listed services,
+    drops and rejects become exceptions. The first rule with no limits decides
+    everything left, else the chain default.
     """
     services, exceptions, replies = [], [], False
     for r in chain["rules"]:
@@ -195,12 +341,25 @@ def _chain_verdict(chain, why):
         if action not in ("accept", "drop", "reject"):
             continue  # continue (or anything unknown) passes to the next rule
         label = rule_label(r)
+        cover = {}
+        for side_key, ep in (("src", r["src"]), ("dst", r["dst"])):
+            side = ctx["src"] if side_key == "src" else ctx["dst"]
+            cover[side_key] = "all" if ep is None else _coverage(ctx["groups"].networks(ep, ctx["version"]), side)
+        miss = [k for k, v in cover.items() if v == "none"]
+        if miss:
+            side = ctx[miss[0]]
+            ep = r[miss[0]]
+            what = ("@" if ep["kind"] == "group" else "") + ep["value"]
+            where = "the router's own addresses" if side.name == ROUTER else f"{side.name}'s networks"
+            why.append(f"Rule {r['n']} ({label}) does not apply: {what} is not in {where}.")
+            continue
         if r["states"] and "new" not in r["states"]:
             if action == "accept" and ({"est", "rel"} & set(r["states"])):
                 replies = True
                 why.append(f"Rule {r['n']}: replies to existing connections accepted.")
             continue
-        narrow = (r["protocol"] not in ("", "all")) or r["src"] or r["dst"] or r["sport"] or r["dport"]
+        narrow = ((r["protocol"] not in ("", "all")) or r["sport"] or r["dport"]
+                  or "some" in cover.values())
         if narrow:
             if action == "accept":
                 services.append(label)
@@ -228,7 +387,7 @@ def _settle(action, services, exceptions, replies):
     return {"verdict": verdict, "services": services, "exceptions": exceptions}
 
 
-def _cell(fam, src, dst):
+def _cell(fam, ctx, src, dst):
     hook = "input" if dst == ROUTER else "output" if src == ROUTER else "forward"
     filt = next((f for f in fam["filters"] if f["hook"] == hook), None)
     if filt is None:
@@ -243,7 +402,7 @@ def _cell(fam, src, dst):
             why.append(f"Chain {rule['target']} is not in this config.")
             return {"verdict": "unknown", "services": [], "exceptions": [], "chain": rule["target"],
                     "via": f"{hook} {rule['n']}", "why": why}
-        out = _chain_verdict(chain, why)
+        out = _chain_verdict(chain, dict(ctx, src=ctx["sides"][src], dst=ctx["sides"][dst]), why)
         out.update(chain=chain["name"], via=f"{hook} {rule['n']}", why=why)
         return out
     out = _settle(filt["default"], [], [], False)
@@ -252,9 +411,12 @@ def _cell(fam, src, dst):
     return out
 
 
-def zone_matrix(fam, interfaces, flowtables):
+def zone_matrix(fam, family, interfaces, flowtables):
     """Every from/to pair of interfaces, plus the router, with its verdict."""
     names = [i["name"] for i in interfaces]
+    version = 4 if family == "ipv4" else 6
+    ctx = {"version": version, "groups": _Groups(fam.get("groups") or []),
+           "sides": _sides(interfaces, version)}
     offloaded = set()
     offload_targets = {r["target"] for f in fam["filters"] if f["hook"] == "forward"
                        for r in f["rules"] if r["action"] == "offload" and not r["disabled"]}
@@ -266,11 +428,18 @@ def zone_matrix(fam, interfaces, flowtables):
         for dst in names + [ROUTER]:
             if src == dst:
                 continue
-            cell = _cell(fam, src, dst)
+            cell = _cell(fam, ctx, src, dst)
             cell["fast_path"] = next((n for n, s in sorted(offloaded, key=lambda x: x[0])
                                       if src in s and dst in s), None)
+            # Only worth saying when a rule actually had an address limit to judge.
+            limited = cell.get("chain") and any("does not apply" in w for w in cell["why"]) \
+                or cell["exceptions"] or cell["services"]
+            cell["notes"] = [ctx["sides"][n].note for n in (src, dst)
+                             if ctx["sides"][n].note and limited]
             cells[f"{src}>{dst}"] = cell
-    return {"sources": names + [ROUTER], "dests": names + [ROUTER], "cells": cells}
+    networks = {n: [str(x) for x in ctx["sides"][n].nets] for n in names}
+    return {"sources": names + [ROUTER], "dests": names + [ROUTER], "cells": cells,
+            "networks": networks}
 
 
 # ----------------------------------------------------------------------------
@@ -319,6 +488,7 @@ def _interfaces(user_data, families):
             "type": i.get("type", ""),
             "type_label": i.get("type_label", ""),
             "type_color": i.get("type_color", ""),
+            "addresses": [str(a) for a in i.get("addresses") or [] if str(a).strip()],
             "known": True,
         })
     mentioned = []
@@ -331,7 +501,7 @@ def _interfaces(user_data, families):
         if name not in seen:
             seen.add(name)
             out.append({"name": name, "description": "", "type": "", "type_label": "",
-                        "type_color": "", "known": False})
+                        "type_color": "", "addresses": [], "known": False})
     return out
 
 
@@ -418,8 +588,8 @@ def build_model(user_data):
         fam["groups"] = groups
 
     interfaces = _interfaces(user_data, families)
-    for fam in families.values():
-        fam["zones"] = zone_matrix(fam, interfaces, flowtables)
+    for family, fam in families.items():
+        fam["zones"] = zone_matrix(fam, family, interfaces, flowtables)
         fam["empty"] = not fam["filters"] and not fam["chains"]
     return {"interfaces": interfaces, "flowtables": flowtables, "families": families}
 

@@ -640,6 +640,7 @@
         const ifs = {};
         MODEL.interfaces.forEach(i => (ifs[i.name] = i));
         const chip = n => (n === "router" ? '<span class="zchip" style="background:var(--accent)"></span>' : `<span class="zchip" style="background:${ifColor(ifs[n])}"></span>`);
+        const nets = n => (Z.networks && Z.networks[n] && Z.networks[n].length ? `<span class="muted mono">${esc(Z.networks[n].join(", "))}</span>` : "");
         const sub = n => (n === "router" ? "the firewall itself" : esc(ifs[n].description || ifLabel(ifs[n])));
         let h = `<table class="zm"><thead><tr><th class="corner">from ↓ &nbsp; to →</th>`;
         Z.dests.forEach(d => {
@@ -647,7 +648,7 @@
         });
         h += "</tr></thead><tbody>";
         Z.sources.forEach(s => {
-            h += `<tr><th data-row="${esc(s)}">${chip(s)}${esc(s)}<span class="muted">${sub(s)}</span></th>`;
+            h += `<tr><th data-row="${esc(s)}">${chip(s)}${esc(s)}<span class="muted">${sub(s)}</span>${nets(s)}</th>`;
             Z.dests.forEach(d => {
                 if (s === d) {
                     h += `<td class="self"></td>`;
@@ -684,7 +685,9 @@
             el: wrap, legend: [
                 ["box", "var(--ok)", "open: new connections allowed"], ["box", "var(--info)", "limited: only the listed services"],
                 ["box", "var(--muted)", "replies only: nothing new gets in"], ["box", "var(--danger)", "blocked"],
-                ["text", "", "worked out from the rules; addresses are not known per interface, so address and group limits count as “some traffic”"],
+                ["text", "", Object.values(Z.networks || {}).some(n => n.length)
+                    ? "worked out from the rules and each interface's connected subnets; an interface without a static address stands for everything not behind another one"
+                    : "worked out from the rules; no interface addresses are recorded, so address and group limits count as “some traffic”"],
             ],
         };
     }
@@ -841,6 +844,9 @@
         if (n.kind === "if") {
             const i = n.info;
             h = `<div class="kind">Interface · ${esc(ifLabel(i))}</div><h3 class="mono">${esc(i.name)}</h3><p class="muted">${esc(i.description || "")}</p>`;
+            h += (i.addresses && i.addresses.length)
+                ? `<div class="sec">Addresses</div><ul>${i.addresses.map(a => `<li class="mono">${esc(a)}</li>`).join("")}</ul>`
+                : `<p class="muted">No addresses recorded. Import, Pull addresses on the push page, or edit the interface to add them; the zone matrix uses them.</p>`;
             if (i.known === false) {
                 h += `<p class="viz-warn">Rules or flowtables use this name, but it is not on the Interfaces page, so it has no type or colour.</p>`;
             }
@@ -916,6 +922,9 @@
         }
         if (c.exceptions.length) {
             h += `<div class="sec">Dropped or rejected (for some traffic)</div><ul>${c.exceptions.map(s => `<li>${esc(s)}</li>`).join("")}</ul>`;
+        }
+        if (c.notes && c.notes.length) {
+            h += `<div class="sec">Assumed</div><ul>${c.notes.map(s => `<li>${esc(s)}</li>`).join("")}</ul>`;
         }
         if (c.fast_path) {
             h += `<p class="muted">⚡ Established flows are offloaded to flowtable <span class="mono">${esc(c.fast_path)}</span>.</p>`;
