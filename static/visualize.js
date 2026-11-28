@@ -99,17 +99,64 @@
     // Graph: one node per interface, hook, filter rule, chain, chain rule,
     // group and flowtable; edges bound / jump / offload / uses / contain.
     // ------------------------------------------------------------------
-    function build(famKey) {
-        const F = MODEL.families[famKey];
+    // Interface type filter. One key per type: the built-in types, one per
+    // custom label, and "none" for interfaces without a type.
+    const typeKey = i => (!i || !i.type ? "none" : i.type === "custom" ? "custom:" + (i.type_label || "Custom") : i.type);
+    const TYPE_ORDER = ["public_wan", "private_wan", "lan", "dmz"];
+
+    // The family's rules seen from one interface type: only its interfaces,
+    // the filter rules bound to them (and rules bound to no interface), the
+    // chains those jump to, the groups those chains use, and the flowtables
+    // that include one of the interfaces. Everything else, orphans included,
+    // is out of scope. tk null: everything.
+    function scope(famKey, tk) {
+        const F0 = MODEL.families[famKey];
+        if (!tk) {
+            return { F: F0, ifaces: MODEL.interfaces, fts: MODEL.flowtables };
+        }
+        const ifaces = MODEL.interfaces.filter(i => typeKey(i) === tk);
+        const names = new Set(ifaces.map(i => i.name));
+        const fts = MODEL.flowtables.filter(ft => ft.interfaces.some(n => names.has(n)));
+        const ftNames = new Set(fts.map(ft => ft.name));
+        const filters = F0.filters
+            .map(f => Object.assign({}, f, {
+                rules: f.rules.filter(r => (r.action === "offload" ? ftNames.has(r.target) : !r.interface || names.has(r.interface))),
+            }))
+            .filter(f => f.rules.length);
+        const jumped = new Set();
+        filters.forEach(f => f.rules.forEach(r => {
+            if (r.action === "jump") {
+                jumped.add(r.target);
+            }
+        }));
+        const chains = F0.chains.filter(c => jumped.has(c.name));
+        const used = new Set();
+        chains.forEach(c => c.rules.forEach(r => [r.src, r.dst, r.sport, r.dport].forEach(x => {
+            if (x && x.kind === "group") {
+                used.add(`${x.store}|${x.group_type}|${x.value}`);
+            }
+        })));
+        const groups = F0.groups.filter(g => used.has(`${g.store}|${g.type}|${g.name}`));
+        const zones = Object.assign({}, F0.zones, { sources: F0.zones.sources.filter(n => names.has(n)) });
+        return {
+            F: Object.assign({}, F0, { filters: filters, chains: chains, groups: groups, zones: zones, empty: !filters.length }),
+            ifaces: ifaces,
+            fts: fts,
+        };
+    }
+
+    function build(famKey, tk) {
+        const sc = scope(famKey, tk);
+        const F = sc.F;
         const nodes = {};
         const edges = [];
         const add = (id, kind, label, info) => (nodes[id] = { id: id, kind: kind, label: label, info: info });
-        MODEL.interfaces.forEach(i => add("if:" + i.name, "if", i.name, i));
+        sc.ifaces.forEach(i => add("if:" + i.name, "if", i.name, i));
         // A flowtable belongs to the families that offload to it; one nothing
         // offloads to is shown (as unused) under IPv4 only.
-        MODEL.flowtables.forEach(ft => {
+        sc.fts.forEach(ft => {
             const here = ft.offloaded_by.some(o => o.startsWith(famKey + " "));
-            if (here || (!ft.offloaded_by.length && famKey === "ipv4")) {
+            if (here || (!ft.offloaded_by.length && famKey === "ipv4" && !tk)) {
                 add("ft:" + ft.name, "ft", ft.name, ft).orphan = !ft.offloaded_by.length;
             }
         });
@@ -954,6 +1001,34 @@
     const tabs = Array.from(document.querySelectorAll(".viz-tabs [data-view]"));
     let view = "flow";
     let fam = MODEL.families.ipv4.empty && !MODEL.families.ipv6.empty ? "ipv6" : "ipv4";
+    let ifType = null;
+
+    // Type filter buttons: All, then each type the config's interfaces use.
+    const typeBar = document.getElementById("viz-types");
+    const typeInfo = {};
+    MODEL.interfaces.forEach(i => {
+        const k = typeKey(i);
+        if (!typeInfo[k]) {
+            const cls = !i.type ? "iftype-none" : i.type === "custom" ? `iftype-c-${i.type_color || "blue"}` : `iftype-${i.type}`;
+            typeInfo[k] = { label: !i.type ? "Unassigned" : ifLabel(i), cls: cls };
+        }
+    });
+    const typeKeys = Object.keys(typeInfo).sort((a, b) => {
+        const rank = k => (TYPE_ORDER.includes(k) ? TYPE_ORDER.indexOf(k) : k === "none" ? 99 : 50);
+        return rank(a) - rank(b) || a.localeCompare(b);
+    });
+    let typeBtns = [];
+    if (typeBar && typeKeys.length > 1) {
+        typeBar.innerHTML = `<button type="button" data-iftype="" aria-pressed="true">All</button>` + typeKeys.map(k =>
+            `<button type="button" data-iftype="${esc(k)}" aria-pressed="false"><span class="iftype ${typeInfo[k].cls} iftype-bare"><i class="dot"></i>${esc(typeInfo[k].label)}</span></button>`).join("");
+        typeBtns = Array.from(typeBar.querySelectorAll("[data-iftype]"));
+        typeBtns.forEach(b => b.addEventListener("click", () => {
+            ifType = b.dataset.iftype || null;
+            render();
+        }));
+    } else if (typeBar) {
+        typeBar.hidden = true;
+    }
     const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (anim && reduce) {
         anim.checked = false;
@@ -983,15 +1058,19 @@
         }
     }
     function render() {
-        model = build(fam);
+        model = build(fam, ifType);
         tabs.forEach(t => t.classList.toggle("active", t.dataset.view === view));
         famBtns.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.fam === fam)));
+        typeBtns.forEach(b => b.setAttribute("aria-pressed", String((b.dataset.iftype || null) === ifType)));
         stage.innerHTML = "";
         let out;
         if (model.F.empty) {
             out = { el: document.createElement("p"), legend: [] };
             out.el.className = "muted viz-empty";
-            out.el.textContent = `No ${fam === "ipv4" ? "IPv4" : "IPv6"} filters or chains in this config yet.`;
+            const famName = fam === "ipv4" ? "IPv4" : "IPv6";
+            out.el.textContent = ifType
+                ? `No ${famName} filter rules apply to ${typeInfo[ifType].label} interfaces.`
+                : `No ${famName} filters or chains in this config yet.`;
         } else {
             out = VIEWS[view](model);
         }
@@ -1007,7 +1086,7 @@
         blank();
         applyAnim();
         if (history.replaceState) {
-            history.replaceState(null, "", `#${view}-${fam}`);
+            history.replaceState(null, "", `#${view}-${fam}${ifType ? "~" + encodeURIComponent(ifType) : ""}`);
         }
     }
 
@@ -1034,7 +1113,8 @@
         const blob = new Blob([new XMLSerializer().serializeToString(clone)], { type: "image/svg+xml" });
         const a = document.createElement("a");
         a.href = URL.createObjectURL(blob);
-        a.download = `${root.dataset.firewall || "firewall"}-${view}-${fam}.svg`;
+        const suffix = ifType ? "-" + ifType.replace(/[^A-Za-z0-9_-]+/g, "_") : "";
+        a.download = `${root.dataset.firewall || "firewall"}-${view}-${fam}${suffix}.svg`;
         document.body.appendChild(a);
         a.click();
         setTimeout(() => {
@@ -1067,10 +1147,17 @@
         }
     });
 
-    const m = /^#(flow|map|zones|sankey)(?:-(ipv4|ipv6))?$/.exec(location.hash);
+    const m = /^#(flow|map|zones|sankey)(?:-(ipv4|ipv6))?(?:~(.+))?$/.exec(location.hash);
     if (m) {
         view = m[1];
         fam = m[2] || fam;
+        let t = null;
+        try {
+            t = m[3] ? decodeURIComponent(m[3]) : null;
+        } catch (e) {
+            t = null;
+        }
+        ifType = t && typeInfo[t] ? t : null;
     }
     render();
 })();

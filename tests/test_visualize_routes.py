@@ -44,6 +44,8 @@ def test_page_shell_nav_and_model(auth_client, example_user_data):
         assert f'data-view="{view}"' in body
     assert 'class="nav-item active" href="/visualize"' in body
     assert 'data-url-chain="/chain_view"' in body
+    # The interface type filter is filled in by visualize.js from the model.
+    assert 'id="viz-types"' in body
     assert "visualize.js" in body
     assert _model(body) == json.loads(json.dumps(build_model(example_user_data)))
 

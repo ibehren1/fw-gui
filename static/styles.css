@@ -1404,6 +1404,9 @@ legend { padding: 0 6px; margin-left: -6px; }
 .viz-tabs .tab { cursor: pointer; background: none; border-top: 0; border-left: 0; border-right: 0; font: inherit; }
 .viz-bar { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin-bottom: 10px; }
 .viz-cap { margin: 0; color: var(--muted); flex: 1; min-width: 240px; }
+.viz-types { flex-wrap: wrap; }
+.viz-types button .iftype { font-weight: inherit; }
+.viz-types[hidden] { display: none; }
 .viz-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; align-items: start; }
 .viz-stage { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); overflow: auto; min-height: 320px; }
 /* Scale down to the stage on narrower screens; never up. */

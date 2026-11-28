@@ -119,7 +119,7 @@ The import always creates a **new** configuration; it never changes an existing 
 
 ## Visualizing a configuration
 
-**Build → Visualize** draws the selected configuration. Switch between IPv4 and IPv6 at the top; hover anything to light up everything it connects to, and click it for details and a link to the page that edits it.
+**Build → Visualize** draws the selected configuration. Switch between IPv4 and IPv6 at the top, and pick an interface type (Public WAN, LAN, DMZ, a custom type, ... or All) to show only those interfaces and the rules, chains, groups and flowtables they use; in the zone matrix that keeps their rows. Hover anything to light up everything it connects to, and click it for details and a link to the page that edits it.
 
 - **Packet flow.** Interfaces (in their type colours) on the left, then the `forward`, `input` and `output` filters rule by rule, the chain each rule jumps to with its rules and default action, and the groups those rules use. Offload rules point at their flowtable. Disabled rules are faded, and animated dots follow the paths packets take (switch them off with **Animate packets**; they stay off if your system asks for reduced motion).
 - **Reference map.** Just the objects and the links between them. A chain no filter rule jumps to, a group no rule uses, or a name a rule refers to that does not exist is outlined in orange, which makes it a good check before cleaning up or deleting. Names that only extra configuration mentions are not counted as unused.
