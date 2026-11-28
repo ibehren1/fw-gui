@@ -351,5 +351,5 @@ Settings are read from the environment or a `.env` file (`APP_SECRET_KEY`, `MONG
 **Visualize, zone matrix:** who can talk to whom, worked out from the rules and each interface's subnets.
 ![Visualize zone matrix](./images/fw-gui_interface_9.png)
 
-**Visualize, reference map:** what depends on what, in columns; the orphan chain and the unused group sit at the bottom, outlined.
+**Visualize, reference map:** what depends on what, inbound to the right of the interfaces and outbound to the left; the orphan chain sits at the bottom, outlined.
 ![Visualize reference map](./images/fw-gui_interface_10.png)
