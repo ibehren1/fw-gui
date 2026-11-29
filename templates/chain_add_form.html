@@ -89,34 +89,13 @@
                 </div>
                 
                 <div class="form-group">
-                    <label class="form-label">Chain Type</label>
-                    <div class="radio-group">
-                        <label class="radio-item">
-                            <input type="radio" name="chain_type" value="input" 
-                                   {% if not chain_detail or not chain_detail.chain_type or chain_detail.chain_type == 'input' %}checked{% endif %}>
-                            <span>Input</span>
-                        </label>
-                        <label class="radio-item">
-                            <input type="radio" name="chain_type" value="output" 
-                                   {% if chain_detail and chain_detail.chain_type == 'output' %}checked{% endif %}>
-                            <span>Output</span>
-                        </label>
-                        <label class="radio-item">
-                            <input type="radio" name="chain_type" value="forward" 
-                                   {% if chain_detail and chain_detail.chain_type == 'forward' %}checked{% endif %}>
-                            <span>Forward</span>
-                        </label>
-                    </div>
-                </div>
-                
-                <div class="form-group">
                     <label class="form-label">Enable Logging</label>
                     <label class="checkbox-item">
-                        <input type="checkbox" name="enable_logging" value="true" 
+                        <input type="checkbox" name="logging" value="true"
                                {% if chain_detail and chain_detail.enable_logging %}checked{% endif %}>
-                        <span class="checkbox-label">Log dropped packets</span>
+                        <span class="checkbox-label">Log packets that reach the default action</span>
                     </label>
-                    <small class="form-help">Enable logging for packets that are dropped by this chain</small>
+                    <small class="form-help">Sets default-log: logs packets no rule matched</small>
                 </div>
             </div>
         </div>
