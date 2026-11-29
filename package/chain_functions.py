@@ -215,7 +215,7 @@ def add_rule_to_data(session, request):
 
 def add_chain_to_data(session, request):
     """
-    Adds a new firewall chain to the user's data structure and saves it to file.
+    Adds a new firewall chain to the user's data structure and saves it.
 
     Args:
         session: Session object containing data_dir and firewall_name
@@ -226,56 +226,105 @@ def add_chain_to_data(session, request):
         fw_chain: Name of the firewall chain
         description: Description of the chain
         default_action: Default action for the chain
-        logging: Optional, enables logging if present
+        logging: Optional, enables default-log if present
 
-    The function:
-    1. Reads the existing user data file
-    2. Extracts chain details from the form
-    3. Creates necessary data structure if it doesn't exist
-    4. Adds the new chain with its configuration
-    5. Saves updated data back to file
-    6. Displays success message
+    A chain that already exists is left alone: its options are changed with
+    update_chain_in_data (the edit form), so a repeated add cannot silently
+    overwrite them.
 
     Returns:
-        None
+        bool: True if the chain was added, False if it already existed
     """
     # Get user's data
     user_data = read_user_data_file(f'{session["data_dir"]}/{session["firewall_name"]}')
 
-    # Set local vars from posted form data
     ip_version = request.form["ip_version"]
     fw_chain = request.form["fw_chain"]
-    description = request.form["description"]
-    default_action = request.form["default_action"]
-    if "logging" in request.form:
-        default_logging = True
-    else:
-        default_logging = False
 
-    # Check and create higher level data structure if it does not exist
-    if ip_version not in user_data:
-        user_data[ip_version] = {}
-    if "chains" not in user_data[ip_version]:
-        user_data[ip_version]["chains"] = {}
-    if fw_chain not in user_data[ip_version]["chains"]:
-        user_data[ip_version]["chains"][fw_chain] = {}
-        user_data[ip_version]["chains"][fw_chain]["rule-order"] = []
-    if "default" not in user_data[ip_version]["chains"][fw_chain]:
-        user_data[ip_version]["chains"][fw_chain]["default"] = {}
-    user_data[ip_version]["chains"][fw_chain]["default"]["description"] = description
-    user_data[ip_version]["chains"][fw_chain]["default"][
-        "default_logging"
-    ] = default_logging
-    user_data[ip_version]["chains"][fw_chain]["default"][
-        "default_action"
-    ] = default_action
+    chains = user_data.setdefault(ip_version, {}).setdefault("chains", {})
+    if fw_chain in chains:
+        flash(
+            f"Chain {ip_version}/{fw_chain} already exists. Use Edit on the chain to change its options.",
+            "warning",
+        )
+        return False
 
-    # Write user_data to file
+    chains[fw_chain] = {"rule-order": [], "default": _chain_default_from_form(request)}
+
     write_user_data_file(f'{session["data_dir"]}/{session["firewall_name"]}', user_data)
 
     flash(f"Chain {ip_version}/{fw_chain} added.", "success")
 
-    return
+    return True
+
+
+def update_chain_in_data(session, request):
+    """
+    Updates an existing chain's own options: description, default action and
+    default-log. Its rules and rule order are untouched, and so is any other
+    key under "default". The chain name and IP version cannot change here.
+
+    Args:
+        session: Session object containing data_dir and firewall_name
+        request: Request object with the same form fields as add_chain_to_data
+
+    Returns:
+        bool: True if the chain was updated, False if it does not exist
+    """
+    user_data = read_user_data_file(f'{session["data_dir"]}/{session["firewall_name"]}')
+
+    ip_version = request.form["ip_version"]
+    fw_chain = request.form["fw_chain"]
+
+    chain = _get_chain(user_data, ip_version, fw_chain)
+    if chain is None:
+        return False
+
+    chain.setdefault("default", {}).update(_chain_default_from_form(request))
+
+    write_user_data_file(f'{session["data_dir"]}/{session["firewall_name"]}', user_data)
+
+    flash(f"Chain {ip_version}/{fw_chain} updated.", "success")
+
+    return True
+
+
+def get_chain_detail(session, ip_version, fw_chain):
+    """
+    Returns a chain's own options, to prefill the chain edit form.
+
+    Args:
+        session: Session object containing data_dir and firewall_name
+        ip_version: Either "ipv4" or "ipv6"
+        fw_chain: Name of the chain
+
+    Returns:
+        dict: ip_version, chain_name, description, default_action, enable_logging
+        None: If the chain does not exist (a danger message is flashed)
+    """
+    user_data = read_user_data_file(f'{session["data_dir"]}/{session["firewall_name"]}') or {}
+
+    chain = _get_chain(user_data, ip_version, fw_chain)
+    if chain is None:
+        return None
+
+    default = chain.get("default") or {}
+    return {
+        "ip_version": ip_version,
+        "chain_name": fw_chain,
+        "description": default.get("description", ""),
+        "default_action": default.get("default_action", ""),
+        "enable_logging": bool(default.get("default_logging", False)),
+    }
+
+
+def _chain_default_from_form(request):
+    """The chain's "default" fields from the add/edit form."""
+    return {
+        "description": request.form["description"],
+        "default_logging": "logging" in request.form,
+        "default_action": request.form["default_action"],
+    }
 
 
 def chain_defaults(session):

@@ -2,7 +2,8 @@
 Tests for editing a chain's or filter's own options (description, default
 action, default logging) through /chain_add and /filter_add.
 
-Covers: the chain add form's logging checkbox reaching add_chain_to_data
+Covers: the chain add form's logging checkbox reaching add_chain_to_data,
+        chain edit (get_chain_detail, update_chain_in_data, the Edit link)
 """
 
 from unittest.mock import patch
@@ -85,3 +86,84 @@ def test_chain_add_logging_checkbox_sets_default_logging(auth_client, store):
               "default_action": "drop", "logging": "true"},
     )
     assert store.data["ipv4"]["chains"]["LAN_IN"]["default"]["default_logging"] is True
+
+
+# ---------------------------------------------------------------------------
+# Chain edit
+# ---------------------------------------------------------------------------
+
+
+def test_chain_view_links_to_chain_edit(auth_client, store):
+    with patch("app.read_user_data_file", store.read):
+        body = auth_client.get("/chain_view").get_data(as_text=True)
+    assert "/chain_add?fw_chain=ipv4,WAN_LOCAL" in body or "/chain_add?fw_chain=ipv4%2CWAN_LOCAL" in body
+
+
+def test_chain_edit_form_prefilled(auth_client, store):
+    store.data["ipv4"]["chains"]["WAN_LOCAL"]["default"]["default_logging"] = True
+    body = auth_client.get("/chain_add?fw_chain=ipv4,WAN_LOCAL").get_data(as_text=True)
+    assert "Edit Chain" in body
+    assert 'name="mode" value="edit"' in body
+    assert 'value="WAN_LOCAL"' in body and "readonly" in body
+    assert 'value="WAN to router"' in body
+    assert 'type="hidden" name="ip_version" value="ipv4"' in body
+    assert 'name="default_action" value="drop"\n                                   checked' in body
+    assert 'name="logging" value="true"\n                               checked' in body
+
+
+def test_chain_edit_form_keeps_unlisted_default_action(auth_client, store):
+    store.data["ipv4"]["chains"]["WAN_LOCAL"]["default"]["default_action"] = "return"
+    body = auth_client.get("/chain_add?fw_chain=ipv4,WAN_LOCAL").get_data(as_text=True)
+    assert 'name="default_action" value="return"\n                                   checked' in body
+
+
+@pytest.mark.parametrize("arg", ["ipv4,NOPE", "ipv5,WAN_LOCAL", "ipv4", "ipv4,"])
+def test_chain_edit_unknown_chain_redirects(auth_client, store, arg):
+    resp = auth_client.get(f"/chain_add?fw_chain={arg}")
+    assert resp.status_code == 302
+    assert resp.headers["Location"].endswith("/chain_view")
+
+
+def test_chain_edit_updates_options_and_keeps_rules(auth_client, store):
+    rule_before = dict(store.data["ipv4"]["chains"]["WAN_LOCAL"]["10"])
+    resp = auth_client.post(
+        "/chain_add",
+        data={"mode": "edit", "ip_version": "ipv4", "fw_chain": "WAN_LOCAL",
+              "description": "new desc", "default_action": "reject",
+              "logging": "true"},
+    )
+    assert resp.headers["Location"].endswith("/chain_view#ipv4WAN_LOCAL")
+    chain = store.data["ipv4"]["chains"]["WAN_LOCAL"]
+    assert chain["default"] == {"description": "new desc", "default_action": "reject",
+                                "default_logging": True}
+    assert chain["rule-order"] == ["10"]
+    assert chain["10"] == rule_before
+
+
+def test_chain_edit_unchecked_logging_clears_it(auth_client, store):
+    store.data["ipv4"]["chains"]["WAN_LOCAL"]["default"]["default_logging"] = True
+    auth_client.post(
+        "/chain_add",
+        data={"mode": "edit", "ip_version": "ipv4", "fw_chain": "WAN_LOCAL",
+              "description": "d", "default_action": "drop"},
+    )
+    assert store.data["ipv4"]["chains"]["WAN_LOCAL"]["default"]["default_logging"] is False
+
+
+def test_chain_edit_missing_chain_does_not_create_it(auth_client, store):
+    auth_client.post(
+        "/chain_add",
+        data={"mode": "edit", "ip_version": "ipv4", "fw_chain": "GHOST",
+              "description": "d", "default_action": "drop"},
+    )
+    assert "GHOST" not in store.data["ipv4"]["chains"]
+
+
+def test_chain_add_refuses_existing_chain(auth_client, store):
+    before = dict(store.data["ipv4"]["chains"]["WAN_LOCAL"]["default"])
+    auth_client.post(
+        "/chain_add",
+        data={"ip_version": "ipv4", "fw_chain": "WAN_LOCAL", "description": "clobber",
+              "default_action": "accept"},
+    )
+    assert store.data["ipv4"]["chains"]["WAN_LOCAL"]["default"] == before

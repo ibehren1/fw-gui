@@ -76,8 +76,10 @@ from package.chain_functions import (
     assemble_list_of_chains,
     chain_next_rule_numbers,
     delete_rule_from_data,
+    get_chain_detail,
     move_chain_rule_in_data,
     reorder_chain_rule_in_data,
+    update_chain_in_data,
     resequence_chain_rules_in_data,
     toggle_chain_rule_logging_in_data,
 )
@@ -1264,27 +1266,22 @@ def flowtable_view():
 @requires_firewall
 def chain_add():
     """
-    Handle chain addition requests.
+    Handle chain add and edit requests.
 
-    Endpoint that processes chain creation. Supports both GET and POST methods.
-    Requires user to be logged in.
-
-    For POST requests:
-    - Adds new chain to the data using form input
-    - Redirects to chain view page
-
-    For GET requests:
-    - Displays the chain addition form with file and snapshot lists
-
-    Args:
-        None
+    GET shows the chain form: blank, or with ?fw_chain=<ip_version>,<name>
+    prefilled to edit that chain's own options. POST with mode=edit updates an
+    existing chain (description, default action, default-log; rules untouched,
+    no rename); any other POST adds a new chain.
 
     Returns:
-        Response: On POST - Redirect to chain view page
-                 On GET - Rendered chain add form template
+        Response: On POST - Redirect to the chain's section of the chain view
+                 On GET - Rendered chain form template
     """
     if request.method == "POST":
-        add_chain_to_data(session, request)
+        if request.form.get("mode") == "edit":
+            update_chain_in_data(session, request)
+        else:
+            add_chain_to_data(session, request)
 
         return redirect(
             url_for(
@@ -1293,17 +1290,27 @@ def chain_add():
             )
         )
 
-    else:
-        file_list = list_user_files(session)
-        snapshot_list = list_snapshots(session)
+    chain_detail = None
+    if request.args.get("fw_chain"):
+        ip_version, _, fw_chain = request.args["fw_chain"].partition(",")
+        if ip_version in ("ipv4", "ipv6") and fw_chain:
+            chain_detail = get_chain_detail(session, ip_version, fw_chain)
+        else:
+            flash("Choose a chain to edit.", "danger")
+        if chain_detail is None:
+            return redirect(url_for("chain_view"))
 
-        return render_template(
-            "chain_add_form.html",
-            file_list=file_list,
-            snapshot_list=snapshot_list,
-            firewall_name=session["firewall_name"],
-            username=session["username"],
-        )
+    file_list = list_user_files(session)
+    snapshot_list = list_snapshots(session)
+
+    return render_template(
+        "chain_add_form.html",
+        chain_detail=chain_detail,
+        file_list=file_list,
+        snapshot_list=snapshot_list,
+        firewall_name=session["firewall_name"],
+        username=session["username"],
+    )
 
 
 @app.route("/chain_rule_add", methods=["GET", "POST"])
