@@ -201,6 +201,23 @@ def test_filter_rule_edit_preselects_jump_chain(auth_client):
     assert "<option value='ipv6,LAN_IN' >" in body
 
 
+def test_flowtable_edit_prechecks_member_interfaces(auth_client):
+    # Regression: the view posts members as interface_<name>, but the form
+    # only looked at "interfaces", so editing unchecked every interface.
+    import re
+    interfaces = [{"name": "eth0", "description": ""}, {"name": "eth1", "description": ""}]
+    with patch("app.list_interfaces", return_value=interfaces), \
+            patch("app.list_user_files", return_value=[]), patch("app.list_snapshots", return_value=[]):
+        resp = auth_client.post("/flowtable_add", data={
+            "type": "edit", "flowtable_name": "FT", "flowtable_desc": "",
+            "interface_eth0": "checked",
+        })
+    assert resp.status_code == 200
+    boxes = dict(re.findall(r'name="interface_(\w+)" value="\w+"\s*([^>]*)>', resp.get_data(as_text=True)))
+    assert boxes["eth0"].strip() == "checked"
+    assert boxes["eth1"].strip() == ""
+
+
 def test_interfaces_grouped_by_type_in_order(auth_client):
     interfaces = [
         {"name": "wg0", "description": ""},
