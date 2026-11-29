@@ -180,6 +180,27 @@ def test_filter_rule_edit_preselects_offload_flowtable(auth_client):
     assert '<option value="FT_WAN" >' in body
 
 
+def test_filter_rule_edit_preselects_jump_chain(auth_client):
+    # Regression: a stored rule's fw_chain is the bare chain name, but the
+    # options are "ipv4,NAME", so editing always fell back to the first chain.
+    chains = [("ipv4", "WAN_IN"), ("ipv4", "LAN_IN"), ("ipv6", "LAN_IN")]
+    with patch("app.list_interfaces", return_value=[{"name": "eth0", "description": ""}]), \
+            patch("app.list_flowtables", return_value=[]), \
+            patch("app.assemble_list_of_filters", return_value=[("ipv4", "forward")]), \
+            patch("app.assemble_list_of_chains", return_value=chains), \
+            patch("app.list_user_files", return_value=[]), patch("app.list_snapshots", return_value=[]):
+        resp = auth_client.post("/filter_rule_add", data={
+            "type": "edit", "filter": "ipv4,forward", "name": "20", "description": "",
+            "action": "jump", "direction": "inbound-interface", "ip_version": "ipv4",
+            "target": "LAN_IN", "interface": "eth0",
+        })
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert "<option value='ipv4,LAN_IN' selected>" in body
+    assert "<option value='ipv4,WAN_IN' >" in body
+    assert "<option value='ipv6,LAN_IN' >" in body
+
+
 def test_interfaces_grouped_by_type_in_order(auth_client):
     interfaces = [
         {"name": "wg0", "description": ""},
