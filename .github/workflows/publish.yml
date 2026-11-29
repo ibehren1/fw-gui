@@ -3,8 +3,13 @@ name: Publish release
 # On every push to master (i.e. every merged pull request): if pyproject's
 # version has no GitHub release yet, run the tests and Bandit, build the
 # multi-arch (ARM64/AMD64) image, push <version> and latest to the GitHub
-# Container Registry and Docker Hub, then tag and create release v<version>
-# with generated notes. Edit the release title/notes afterwards as needed.
+# Container Registry and Docker Hub, then tag and create release v<version>.
+#
+# The release is titled after the merged pull request, and its notes are
+# written by .github/scripts/release-notes.sh: the pull request's description
+# (minus its "Test plan" section), the GHCR docker pull command, every commit
+# since the previous release, and GitHub's generated notes. So the PR
+# description is the release description -- write it for users.
 #
 # A push whose version already has a release (e.g. a Dependabot merge that
 # did not bump the version) does nothing. The image is pushed before the
@@ -156,7 +161,23 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      pull-requests: read
     steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          # Full history and tags, for the commits since the previous release.
+          fetch-depth: 0
+
+      - name: Write release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.check.outputs.version }}
+        run: |
+          .github/scripts/release-notes.sh "${TAG}" "${GITHUB_SHA}" "${GITHUB_REPOSITORY}" \
+            "${GHCR_IMAGE}" > release-notes.md
+          cat release-notes.md
+
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -169,5 +190,5 @@ jobs:
           gh release create "${TAG}" -R "${GITHUB_REPOSITORY}" \
             --target "${GITHUB_SHA}" \
             --title "${TITLE}" \
-            --generate-notes \
+            --notes-file release-notes.md \
             --latest

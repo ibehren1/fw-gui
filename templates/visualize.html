@@ -1,0 +1,57 @@
+{% extends "basic_page.html" %}
+{% import "_macros.html" as ui %}
+{% block body %}
+<div class="page-head">
+    <h2>Visualize</h2>
+    <div class="page-actions">
+        <button type="button" class="btn btn-sm" id="viz-download">Download SVG</button>
+        <button type="button" class="btn btn-sm" id="viz-print">Print</button>
+    </div>
+</div>
+
+{{ ui.flash_messages() }}
+
+<div id="viz-root"
+     data-firewall="{{ firewall_name }}"
+     data-url-chain="{{ url_for('chain_view') }}"
+     data-url-filter="{{ url_for('filter_view') }}"
+     data-url-group="{{ url_for('group_view') }}"
+     data-url-interface="{{ url_for('interface_view') }}"
+     data-url-flowtable="{{ url_for('flowtable_view') }}">
+
+    <div class="tabs viz-tabs" role="tablist" aria-label="Picture">
+        <button type="button" class="tab active" data-view="flow">Packet flow</button>
+        <button type="button" class="tab" data-view="map">Reference map</button>
+        <button type="button" class="tab" data-view="zones">Zone matrix</button>
+        <button type="button" class="tab" data-view="sankey">Rule sankey</button>
+    </div>
+
+    <div class="viz-bar">
+        <div class="seg" role="group" aria-label="IP version">
+            <button type="button" data-fam="ipv4" aria-pressed="true">IPv4</button>
+            <button type="button" data-fam="ipv6" aria-pressed="false">IPv6</button>
+        </div>
+        <div class="seg viz-types" id="viz-types" role="group" aria-label="Interface type"></div>
+        <label class="op-check" title="Off: draw at full size and scroll"><input type="checkbox" id="viz-fit" checked> Fit to width</label>
+        <label class="op-check"><input type="checkbox" id="viz-anim" checked> Animate packets</label>
+        <span class="viz-fold" id="viz-fold">
+            <button type="button" class="btn btn-sm" data-fold-all="collapse">Collapse all</button>
+            <button type="button" class="btn btn-sm" data-fold-all="expand">Expand all</button>
+        </span>
+        <p class="viz-cap" id="viz-cap"></p>
+    </div>
+
+    <div class="viz-wrap">
+        <div class="viz-stage">
+            <div id="viz-stage"></div>
+            <div class="viz-legend" id="viz-legend"></div>
+        </div>
+        <aside class="viz-panel" id="viz-panel" aria-live="polite"></aside>
+    </div>
+</div>
+
+<noscript><p class="muted">The pictures on this page need JavaScript.</p></noscript>
+
+<script type="application/json" id="viz-model">{{ model|tojson }}</script>
+<script src="{{ url_for('static', filename='visualize.js', v=ASSET_VERSION) }}"></script>
+{% endblock body %}

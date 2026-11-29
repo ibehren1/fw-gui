@@ -5,7 +5,9 @@ This module provides functions for managing network interface data in a firewall
 It handles adding, deleting and listing interface configurations using a JSON-based data store.
 """
 
+import ipaddress
 import logging
+import re
 
 from flask import flash
 
@@ -52,6 +54,38 @@ def interface_type_fields(form):
     return {"type": "custom", "type_label": label, "type_color": color}
 
 
+# Address keywords VyOS accepts in place of a static address.
+DYNAMIC_ADDRESS_KEYWORDS = ("dhcp", "dhcpv6")
+
+
+def interface_address_fields(text):
+    """
+    Parses the posted Addresses field: CIDR addresses (10.1.0.1/24) and the
+    dhcp / dhcpv6 keywords, separated by spaces, commas or new lines.
+
+    Display only, like the type: used by the Visualize zone matrix and never
+    written to the generated VyOS configuration.
+
+    Returns:
+        tuple: (addresses kept, in order and without repeats; values dropped)
+    """
+    kept, dropped = [], []
+    for value in re.split(r"[\s,]+", text or ""):
+        if not value:
+            continue
+        if value.lower() in DYNAMIC_ADDRESS_KEYWORDS:
+            value = value.lower()
+        else:
+            try:
+                ipaddress.ip_interface(value)
+            except ValueError:
+                dropped.append(value)
+                continue
+        if value not in kept:
+            kept.append(value)
+    return kept, dropped
+
+
 def add_interface_to_data(session, request):
     """
     Adds a new interface configuration to the user's data file.
@@ -81,15 +115,28 @@ def add_interface_to_data(session, request):
     if "interfaces" not in user_data:
         user_data["interfaces"] = []
 
+    previous = {}
     for interface in interface_list:
         if interface["name"] != interface_name:
             user_data["interfaces"].append(interface)
+        else:
+            previous = interface
 
     # Assign values into data structure
     new_interface = {}
     new_interface["name"] = interface_name
     new_interface["description"] = interface_desc
     new_interface.update(interface_type_fields(request.form))
+    # A form without the field (posted from a page older than the field)
+    # keeps the stored addresses rather than wiping them.
+    if "interface_addresses" in request.form:
+        addresses, dropped = interface_address_fields(request.form["interface_addresses"])
+        if dropped:
+            flash(f"Not an address, so not saved: {', '.join(dropped)}", "warning")
+    else:
+        addresses = previous.get("addresses") or []
+    if addresses:
+        new_interface["addresses"] = addresses
     user_data["interfaces"].append(new_interface)
 
     # Write user_data to file
@@ -163,3 +210,54 @@ def list_interfaces(session):
     logging.debug(f"Interface list: {interface_list}")
 
     return interface_list
+
+
+def apply_pulled_addresses(session, pulled):
+    """
+    Stores addresses read from the device on this config's interfaces.
+
+    Only interfaces the config already has are touched, and only their
+    addresses; an interface the device lacks keeps what it had.
+
+    Args:
+        session: Flask session (data_dir, firewall_name)
+        pulled (dict): name -> addresses, from
+            config_import.interface_addresses_from_output
+
+    Returns:
+        str: A summary for the push page's results block.
+    """
+    path = f"{session['data_dir']}/{session['firewall_name']}"
+    user_data = read_user_data_file(path) or {}
+    interfaces = user_data.get("interfaces") or []
+    changed, same, missing = [], [], []
+    for interface in interfaces:
+        name = interface.get("name")
+        if name not in pulled:
+            missing.append(name)
+            continue
+        addresses = pulled[name]
+        if (interface.get("addresses") or []) == addresses:
+            same.append(name)
+            continue
+        if addresses:
+            interface["addresses"] = addresses
+        else:
+            interface.pop("addresses", None)
+        changed.append(f"{name}: {' '.join(addresses) if addresses else '(none)'}")
+    if changed:
+        write_user_data_file(path, user_data)
+    device_only = sorted(set(pulled) - {i.get("name") for i in interfaces})
+
+    lines = [f"Interface addresses pulled from {session.get('hostname', 'the firewall')}.", ""]
+    lines += ["Updated:"] + [f"  {c}" for c in changed] if changed else ["No addresses changed."]
+    if same:
+        lines += ["", "Already up to date: " + ", ".join(same)]
+    if missing:
+        lines += ["", "Not on the firewall (left as they were): " + ", ".join(missing)]
+    if device_only:
+        lines += ["", "On the firewall but not in this config (add them on the Interfaces page): "
+                  + ", ".join(device_only)]
+    flash(f"Interface addresses pulled: {len(changed)} updated.", "success")
+    logging.info(f"Pulled interface addresses: {len(changed)} updated, {len(same)} unchanged.")
+    return "\n".join(lines)

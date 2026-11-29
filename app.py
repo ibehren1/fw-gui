@@ -136,8 +136,14 @@ from package.group_funtions import (
     delete_group_from_data,
     group_section_anchor,
 )
-from package.config_import import MAX_IMPORT_BYTES, ConfigImportError, import_config
+from package.config_import import (
+    MAX_IMPORT_BYTES,
+    ConfigImportError,
+    import_config,
+    interface_addresses_from_output,
+)
 from package.host_key_store import (
+    HostKeyMismatch,
     clear_pinned_key,
     get_pinned_fingerprint,
     pin_record,
@@ -154,6 +160,7 @@ from package.interface_functions import (
     CUSTOM_TYPE_COLORS,
     INTERFACE_TYPES,
     add_interface_to_data,
+    apply_pulled_addresses,
     delete_interface_from_data,
     list_interfaces,
 )
@@ -174,6 +181,7 @@ from package.ssh_key_store import migrate_legacy_key_files
 from package.start_functions import build_quick_start, config_progress
 from package.telemetry_functions import start_telemetry_heartbeat, telemetry_instance
 from package.user_migration import migrate_sqlite_users
+from package.visualize_functions import visualize_model
 from package import user_store
 from package.user_store import get_user_by_session_id, list_usernames
 from package.validators import is_safe_name
@@ -1836,6 +1844,31 @@ def filter_view():
 
 
 #
+# Visualize
+@app.route("/visualize")
+@login_required
+@requires_firewall
+def visualize():
+    """
+    Draw the selected config as pictures: packet flow, reference map, zone
+    matrix and rule sankey (static/visualize.js), from the model that
+    package/visualize_functions.build_model() works out.
+
+    Returns:
+        Response: Rendered visualize template
+    """
+    return render_template(
+        "visualize.html",
+        model=visualize_model(session),
+        file_list=list_user_files(session),
+        snapshot_list=list_snapshots(session),
+        firewall_name=session["firewall_name"],
+        username=session["username"],
+        **session_release_context(session),
+    )
+
+
+#
 # Configuration
 @app.route("/configuration_extra_items", methods=["Get", "POST"])
 @login_required
@@ -2071,6 +2104,8 @@ def configuration_push():
                 op_group_list = assemble_detail_list_of_groups(
                     session, flash_empty=False
                 )
+        elif request.form["action"] == "Pull Addresses":
+            message = _pull_interface_addresses(connection_string)
         elif request.form["action"] == "View Diffs":
             message = get_diffs_from_firewall(connection_string, session, merge_config)
         elif request.form["action"] == "Commit":
@@ -2669,6 +2704,33 @@ def _import_from_device(form):
         hostname=hostname, port=port, host_key=pin_record(hostname, port, host_key)
     )
     return doc, report
+
+
+def _pull_interface_addresses(connection_string):
+    """
+    Push page: read every interface's addresses from the firewall (the fixed
+    `show configuration json`, pinned host key enforced, output never logged)
+    and store them on this config's interfaces for Visualize.
+
+    Returns:
+        str: Summary, or the error, for the results block.
+    """
+    try:
+        raw = fetch_running_config(connection_string, session)
+        pulled = interface_addresses_from_output(raw)
+    except HostKeyMismatch as e:
+        logging.info(f" |--X {e}")
+        flash(str(e), "danger")
+        return f"Host key verification failed!\n{e}"
+    except ConfigImportError as e:
+        flash(str(e), "danger")
+        return str(e)
+    except Exception as e:
+        # Never echo the device output; the exception text is the error only.
+        logging.info(f"Pull addresses failed: {type(e).__name__}")
+        flash("Error connecting to host.  Inspect output and correct errors.", "danger")
+        return str(e)
+    return apply_pulled_addresses(session, pulled)
 
 
 def _import_from_text(form, files):

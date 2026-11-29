@@ -228,7 +228,13 @@ host key (`probe_host_key`), passes it as `host_key=` to
 successful import writes it into the new config as `system.host_key`
 (`pin_record`). The output is the whole device config, WireGuard private keys
 and password hashes included, so it is never logged, and `config_import` keeps
-only the `firewall` subtree and interface names/descriptions.
+only the `firewall` subtree and interface names/descriptions/addresses.
+
+**Pull Addresses** on the push page runs the same `fetch_running_config()`
+without `host_key=`, so `assemble_paramiko_driver_string()` enforces the
+selected config's pinned key exactly as a push does. Only the interface
+addresses are taken from the output (`interface_addresses_from_output`), and
+neither the output nor the error text of a failed parse is shown or logged.
 
 ### Operational command execution
 

@@ -259,3 +259,16 @@ def test_footer_links_to_the_github_container_package(client, flask_app):
     footer = body.split('<footer class="foot">', 1)[1].split("</footer>", 1)[0]
     assert 'href="https://github.com/ibehren1/fw-gui/pkgs/container/fw-gui">GitHub Package</a>' in footer
     assert "hub.docker.com" not in footer
+
+
+def test_interfaces_page_and_form_carry_addresses(auth_client):
+    interfaces = [{"name": "eth1", "description": "LAN", "addresses": ["10.1.0.1/24", "dhcpv6"]}]
+    with patch("app.list_interfaces", return_value=interfaces), \
+            patch("app.list_user_files", return_value=[]), patch("app.list_snapshots", return_value=[]):
+        body = auth_client.get("/interface_view").get_data(as_text=True)
+        assert "10.1.0.1/24, dhcpv6" in body
+        assert 'name="interface_addresses" value="10.1.0.1/24 dhcpv6"' in body
+        form = auth_client.post("/interface_add", data={
+            "type": "edit", "interface_name": "eth1", "interface_desc": "LAN",
+            "interface_addresses": "10.1.0.1/24 dhcpv6"}).get_data(as_text=True)
+    assert 'id="interface_addresses"' in form and 'value="10.1.0.1/24 dhcpv6"' in form

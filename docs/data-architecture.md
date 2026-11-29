@@ -234,7 +234,9 @@ erDiagram
 Top-level keys: `version`, `ipv4`, `ipv6`, `flowtables` (list of
 `{name, interfaces[], description}`), `extra-items` (list of raw VyOS `set`
 strings), `interfaces` (list of `{name, description}`, plus `type` and for a
-custom type `type_label` / `type_color` — display only), `system`
+custom type `type_label` / `type_color`, and `addresses` (CIDR strings and the
+`dhcp`/`dhcpv6` keywords, from the import, Pull Addresses or the form) — all
+display only, never pushed), `system`
 (`{hostname, port}`, plus `host_key` `{host, type, key, pinned}` once the
 device's SSH host key is pinned — on the first connection, or by the config
 import — and optional `vyos_release` `{rolling, milestone, last_used_all}`,

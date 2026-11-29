@@ -11,12 +11,14 @@
     extra-items line, so a push reproduces the device's configuration.
 
     The full configuration carries secrets (WireGuard private keys, password
-    hashes). Only the `firewall` subtree and the interface names and
-    descriptions are kept; nothing from the raw output is stored or logged.
+    hashes). Only the `firewall` subtree and the interface names,
+    descriptions and addresses are kept; nothing else from the raw output is
+    stored or logged.
 
     Pure functions only: no database, session or network access.
 """
 
+import ipaddress
 import json
 import re
 import shlex
@@ -160,6 +162,77 @@ def _as_list(value):
 
 def _text(value):
     return value if isinstance(value, str) else None
+
+
+def _addresses(value):
+    """
+    An interface's `address` leaf as a list: CIDR addresses and the dhcp /
+    dhcpv6 keywords, in device order. Used only to draw the Visualize zone
+    matrix; never rendered back into the configuration.
+    """
+    out = []
+    for v in _as_list(value) if value is not None else []:
+        v = v.strip()
+        if v.lower() in ("dhcp", "dhcpv6"):
+            out.append(v.lower())
+            continue
+        try:
+            ipaddress.ip_interface(v)
+        except ValueError:
+            continue
+        out.append(v)
+    return out
+
+
+def walk_interfaces(tree):
+    """
+    Interfaces in an `interfaces` subtree of `show configuration json`.
+
+    Args:
+        tree (dict): The subtree (interface type -> name -> config), or None
+
+    Returns:
+        dict: name -> (description, addresses), in device order, VLAN
+            sub-interfaces (vif, vif-s, vif-c) included and loopback left out.
+            Nothing else is read, so keys and passwords never leave the tree.
+    """
+    found = {}
+
+    def add(name, cfg):
+        if _INTERFACE_NAME.match(name) and name not in found:
+            cfg = cfg if isinstance(cfg, dict) else {}
+            found[name] = (_text(cfg.get("description")) or "", _addresses(cfg.get("address")))
+
+    for itype, ifaces in (tree or {}).items():
+        if itype == "loopback" or not isinstance(ifaces, dict):
+            continue
+        for name, cfg in ifaces.items():
+            cfg = cfg if isinstance(cfg, dict) else {}
+            add(name, cfg)
+            for vid, vcfg in (cfg.get("vif") or {}).items():
+                add(f"{name}.{vid}", vcfg)
+            for svid, scfg in (cfg.get("vif-s") or {}).items():
+                add(f"{name}.{svid}", scfg)
+                for cvid, ccfg in ((scfg or {}).get("vif-c") or {}).items():
+                    add(f"{name}.{svid}.{cvid}", ccfg)
+    return found
+
+
+def interface_addresses_from_output(raw_text):
+    """
+    name -> addresses for every interface in `show configuration json` output.
+
+    Raises:
+        ConfigImportError: No JSON object, or no `interfaces` section in it.
+    """
+    start = raw_text.find("{")
+    try:
+        data, _ = json.JSONDecoder().raw_decode(raw_text[start:]) if start >= 0 else (None, 0)
+    except json.JSONDecodeError:
+        data = None
+    if not isinstance(data, dict) or not isinstance(data.get("interfaces"), dict):
+        raise ConfigImportError("The device output has no interfaces section.")
+    return {name: addresses for name, (_, addresses) in walk_interfaces(data["interfaces"]).items()}
 
 
 class _Builder:
@@ -467,25 +540,11 @@ class _Builder:
     # -- interfaces --------------------------------------------------------
 
     def interfaces(self, tree):
-        found = {}
+        found = walk_interfaces(tree)
 
         def add(name, cfg):
             if _INTERFACE_NAME.match(name) and name not in found:
-                desc = _text(cfg.get("description")) if isinstance(cfg, dict) else None
-                found[name] = desc or ""
-
-        for itype, ifaces in (tree or {}).items():
-            if itype == "loopback" or not isinstance(ifaces, dict):
-                continue
-            for name, cfg in ifaces.items():
-                cfg = cfg if isinstance(cfg, dict) else {}
-                add(name, cfg)
-                for vid, vcfg in (cfg.get("vif") or {}).items():
-                    add(f"{name}.{vid}", vcfg)
-                for svid, scfg in (cfg.get("vif-s") or {}).items():
-                    add(f"{name}.{svid}", scfg)
-                    for cvid, ccfg in ((scfg or {}).get("vif-c") or {}).items():
-                        add(f"{name}.{svid}.{cvid}", ccfg)
+                found[name] = ("", [])
 
         # Names the rules and flowtables use but the tree lacks (or no tree).
         for version in ("ipv4", "ipv6"):
@@ -498,9 +557,12 @@ class _Builder:
                 add(iface, {})
 
         if found:
-            self.doc["interfaces"] = [
-                {"name": name, "description": desc} for name, desc in found.items()
-            ]
+            self.doc["interfaces"] = []
+            for name, (desc, addresses) in found.items():
+                entry = {"name": name, "description": desc}
+                if addresses:
+                    entry["addresses"] = addresses
+                self.doc["interfaces"].append(entry)
 
     # -- all ---------------------------------------------------------------
 
