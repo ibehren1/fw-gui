@@ -248,6 +248,26 @@ def test_chain_rule_edit_preselects_domain_and_mac_groups(auth_client):
     assert 'value="ipv6,BAD"' not in body
 
 
+def test_chain_rule_edit_lists_shared_port_group_once(auth_client):
+    # A port group with a legacy copy under both families was listed twice,
+    # both options marked selected on edit.
+    groups = [
+        {"ip_version": "ipv4", "group_name": "WEB", "group_type": "port-group", "group_desc": "", "group_value": []},
+        {"ip_version": "ipv6", "group_name": "WEB", "group_type": "port-group", "group_desc": "", "group_value": []},
+    ]
+    with patch("app.assemble_list_of_chains", return_value=[("ipv4", "WAN_IN")]), \
+            patch("app.assemble_detail_list_of_groups", return_value=groups), \
+            patch("app.list_user_files", return_value=[]), patch("app.list_snapshots", return_value=[]):
+        resp = auth_client.post("/chain_rule_add", data={
+            "type": "edit", "chain": "ipv4,WAN_IN", "name": "10", "description": "",
+            "action": "accept", "ip_version": "ipv4", "dest_port": "WEB",
+            "source_address_type": "address", "dest_address_type": "address",
+        })
+    body = " ".join(resp.get_data(as_text=True).split())
+    assert body.count('<option value="ipv4,WEB" selected>') == 1  # destination only
+    assert 'value="ipv6,WEB"' not in body
+
+
 def test_interfaces_grouped_by_type_in_order(auth_client):
     interfaces = [
         {"name": "wg0", "description": ""},

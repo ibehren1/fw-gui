@@ -212,7 +212,7 @@
                                    placeholder="80, 443, 1000-2000">
                             <select name="source_port_group" id="source_port_group" class="form-select">
                                 <option value="">Select port group</option>
-                                {% for group in group_list|selectattr('group_type', 'equalto', 'port-group')|list %}
+                                {% for group in group_list|selectattr('group_type', 'equalto', 'port-group')|unique(attribute='group_name')|list %}
                                 <option value="{{ group.ip_version }},{{ group.group_name }}" 
                                         {% if rule_detail.source_port == group.group_name %}selected{% endif %}>
                                     {{ group.group_name }}
@@ -320,7 +320,7 @@
                                    placeholder="80, 443, 1000-2000">
                             <select name="dest_port_group" id="dest_port_group" class="form-select">
                                 <option value="">Select port group</option>
-                                {% for group in group_list|selectattr('group_type', 'equalto', 'port-group')|list %}
+                                {% for group in group_list|selectattr('group_type', 'equalto', 'port-group')|unique(attribute='group_name')|list %}
                                 <option value="{{ group.ip_version }},{{ group.group_name }}" 
                                         {% if rule_detail.dest_port == group.group_name %}selected{% endif %}>
                                     {{ group.group_name }}
