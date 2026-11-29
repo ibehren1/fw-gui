@@ -317,9 +317,9 @@ class TestFilters:
             "forward": {"filter": {"default-action": "drop", "description": "Fwd",
                                    "enable-default-log": {}}},
         }})
-        assert doc["ipv4"]["filters"]["input"]["log"] is False
-        assert doc["ipv4"]["filters"]["forward"]["log"] == "True"
-        assert doc["extra-items"] == ["set firewall ipv4 input filter default-log"]
+        assert doc["ipv4"]["filters"]["input"]["log"] is True
+        assert doc["ipv4"]["filters"]["forward"]["log"] is False
+        assert doc["extra-items"] == ["set firewall ipv4 forward filter enable-default-log"]
         assert report["divergence"] == {"not_on_device": [], "missing": []}
 
     def test_other_hooks_go_to_extra_items(self):

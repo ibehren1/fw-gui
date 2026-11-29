@@ -119,7 +119,7 @@ def add_filter_to_data(session, request):
         ip_version: ipv4/ipv6
         type: input/forward/output (the filter's name)
         description, default_action
-        logging: Optional, enables enable-default-log if present
+        logging: Optional, enables default-log if present
 
     A filter that already exists is left alone: its options are changed with
     update_filter_in_data (the edit form), so a repeated add cannot silently
