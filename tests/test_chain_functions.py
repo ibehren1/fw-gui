@@ -251,6 +251,20 @@ class TestAddRuleToData:
         assert rule["dest_address_type"] == "mac_group"
         assert rule["dest_address"] == "TrustedMACs"
 
+    def test_rule_with_blank_domain_group_is_refused(self, app, mock_session, mock_read_write):
+        # The form's placeholder posts ""; that used to IndexError (500).
+        data = _data_with_chain()
+        capture = mock_read_write("package.chain_functions", data)
+        form = _base_rule_form(rule="30")
+        form["source_address_type"] = "domain_group"
+        form["source_domain_group"] = ""
+        req = make_request(form)
+        with app.test_request_context():
+            add_rule_to_data(mock_session, req)
+            from flask import get_flashed_messages
+            assert get_flashed_messages() == ["Select a group for the chosen group type."]
+        assert capture.written_data is None
+
     def test_rule_with_protocol(self, app, mock_session, mock_read_write):
         data = _data_with_chain()
         capture = mock_read_write("package.chain_functions", data)

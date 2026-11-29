@@ -218,6 +218,36 @@ def test_flowtable_edit_prechecks_member_interfaces(auth_client):
     assert boxes["eth1"].strip() == ""
 
 
+def test_chain_rule_edit_preselects_domain_and_mac_groups(auth_client):
+    # Regression: the form had no domain/MAC group choice, so editing an
+    # imported rule using one showed no address type and no group.
+    groups = [
+        {"ip_version": "ipv4", "group_name": "BAD", "group_type": "domain-group", "group_desc": "", "group_value": []},
+        {"ip_version": "ipv6", "group_name": "BAD", "group_type": "domain-group", "group_desc": "", "group_value": []},
+        {"ip_version": "ipv4", "group_name": "OK", "group_type": "domain-group", "group_desc": "", "group_value": []},
+        {"ip_version": "ipv4", "group_name": "PCS", "group_type": "mac-group", "group_desc": "", "group_value": []},
+    ]
+    with patch("app.assemble_list_of_chains", return_value=[("ipv4", "WAN_IN")]), \
+            patch("app.assemble_detail_list_of_groups", return_value=groups), \
+            patch("app.list_user_files", return_value=[]), patch("app.list_snapshots", return_value=[]):
+        resp = auth_client.post("/chain_rule_add", data={
+            "type": "edit", "chain": "ipv4,WAN_IN", "name": "10", "description": "",
+            "action": "drop", "ip_version": "ipv4",
+            "source_address_type": "mac_group", "source_address": "PCS",
+            "dest_address_type": "domain_group", "dest_address": "BAD",
+        })
+    assert resp.status_code == 200
+    body = " ".join(resp.get_data(as_text=True).split())
+    assert 'name="source_address_type" value="mac_group" checked>' in body
+    assert 'name="dest_address_type" value="domain_group" checked>' in body
+    assert 'name="source_address_type" value="address" >' in body
+    assert '<option value="ipv4,PCS" selected>' in body
+    assert '<option value="ipv4,BAD" selected>' in body
+    assert '<option value="ipv4,OK" >' in body
+    # A legacy copy of the same domain group under ipv6 lists once.
+    assert 'value="ipv6,BAD"' not in body
+
+
 def test_interfaces_grouped_by_type_in_order(auth_client):
     interfaces = [
         {"name": "wg0", "description": ""},

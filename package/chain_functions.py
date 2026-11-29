@@ -116,10 +116,16 @@ def add_rule_to_data(session, request):
             return
     if request.form["dest_address_type"] == "domain_group":
         rule_dict["dest_address_type"] = "domain_group"
-        rule_dict["dest_address"] = request.form["dest_domain_group"].split(",")[1]
+        rule_dict["dest_address"] = _picked_group(request.form, "dest_domain_group")
+        if not rule_dict["dest_address"]:
+            flash_no_group_selected()
+            return
     if request.form["dest_address_type"] == "mac_group":
         rule_dict["dest_address_type"] = "mac_group"
-        rule_dict["dest_address"] = request.form["dest_mac_group"].split(",")[1]
+        rule_dict["dest_address"] = _picked_group(request.form, "dest_mac_group")
+        if not rule_dict["dest_address"]:
+            flash_no_group_selected()
+            return
     if request.form["dest_address_type"] == "network_group":
         rule_dict["dest_address_type"] = "network_group"
         if request.form["dest_network_group"].split(",")[0] == ip_version:
@@ -149,10 +155,16 @@ def add_rule_to_data(session, request):
             return
     if request.form["source_address_type"] == "domain_group":
         rule_dict["source_address_type"] = "domain_group"
-        rule_dict["source_address"] = request.form["source_domain_group"].split(",")[1]
+        rule_dict["source_address"] = _picked_group(request.form, "source_domain_group")
+        if not rule_dict["source_address"]:
+            flash_no_group_selected()
+            return
     if request.form["source_address_type"] == "mac_group":
         rule_dict["source_address_type"] = "mac_group"
-        rule_dict["source_address"] = request.form["source_mac_group"].split(",")[1]
+        rule_dict["source_address"] = _picked_group(request.form, "source_mac_group")
+        if not rule_dict["source_address"]:
+            flash_no_group_selected()
+            return
     if request.form["source_address_type"] == "network_group":
         rule_dict["source_address_type"] = "network_group"
         if request.form["source_network_group"].split(",")[0] == ip_version:
@@ -534,6 +546,21 @@ def delete_rule_from_data(session, request):
     write_user_data_file(f'{session["data_dir"]}/{session["firewall_name"]}', user_data)
 
     return
+
+
+def _picked_group(form, field):
+    """
+    Return the group name from a domain/MAC group select ("<ip_version>,<name>").
+
+    Returns "" when the field is missing or the placeholder was left selected.
+    """
+    value = form.get(field, "")
+    return value.split(",", 1)[1] if "," in value else ""
+
+
+def flash_no_group_selected():
+    """Flash a danger-level message when a group type is chosen without a group."""
+    flash("Select a group for the chosen group type.", "danger")
 
 
 def flash_ip_version_mismatch():
