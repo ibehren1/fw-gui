@@ -3,7 +3,8 @@ Tests for editing a chain's or filter's own options (description, default
 action, default logging) through /chain_add and /filter_add.
 
 Covers: the chain add form's logging checkbox reaching add_chain_to_data,
-        chain edit (get_chain_detail, update_chain_in_data, the Edit link)
+        chain edit (get_chain_detail, update_chain_in_data, the Edit link),
+        filter edit (get_filter_detail, update_filter_in_data, the Edit link)
 """
 
 from unittest.mock import patch
@@ -94,8 +95,7 @@ def test_chain_add_logging_checkbox_sets_default_logging(auth_client, store):
 
 
 def test_chain_view_links_to_chain_edit(auth_client, store):
-    with patch("app.read_user_data_file", store.read):
-        body = auth_client.get("/chain_view").get_data(as_text=True)
+    body = auth_client.get("/chain_view").get_data(as_text=True)
     assert "/chain_add?fw_chain=ipv4,WAN_LOCAL" in body or "/chain_add?fw_chain=ipv4%2CWAN_LOCAL" in body
 
 
@@ -167,3 +167,79 @@ def test_chain_add_refuses_existing_chain(auth_client, store):
               "default_action": "accept"},
     )
     assert store.data["ipv4"]["chains"]["WAN_LOCAL"]["default"] == before
+
+
+# ---------------------------------------------------------------------------
+# Filter edit
+# ---------------------------------------------------------------------------
+
+
+def test_filter_view_links_to_filter_edit(auth_client, store):
+    body = auth_client.get("/filter_view").get_data(as_text=True)
+    assert "/filter_add?filter=ipv4,input" in body or "/filter_add?filter=ipv4%2Cinput" in body
+
+
+def test_filter_edit_form_prefilled(auth_client, store):
+    store.data["ipv4"]["filters"]["input"]["log"] = "True"  # pre-4.3.31 form value
+    body = auth_client.get("/filter_add?filter=ipv4,input").get_data(as_text=True)
+    assert "Edit Filter" in body
+    assert 'name="mode" value="edit"' in body
+    assert 'value="Input"' in body
+    assert 'type="hidden" name="ip_version" value="ipv4"' in body
+    assert 'type="hidden" name="type" value="input"' in body
+    assert 'name="default_action" value="drop"\n                                   checked' in body
+    assert 'name="logging" value="True"\n                               checked' in body
+
+
+@pytest.mark.parametrize("arg", ["ipv4,output", "ipv7,input", "ipv4"])
+def test_filter_edit_unknown_filter_redirects(auth_client, store, arg):
+    resp = auth_client.get(f"/filter_add?filter={arg}")
+    assert resp.status_code == 302
+    assert resp.headers["Location"].endswith("/filter_view")
+
+
+def test_filter_edit_updates_options_and_keeps_rules(auth_client, store):
+    rules_before = dict(store.data["ipv4"]["filters"]["input"]["rules"])
+    resp = auth_client.post(
+        "/filter_add",
+        data={"mode": "edit", "ip_version": "ipv4", "type": "input",
+              "description": "new", "default_action": "accept", "logging": "True"},
+    )
+    assert resp.headers["Location"].endswith("/filter_view#ipv4input")
+    filt = store.data["ipv4"]["filters"]["input"]
+    assert filt["description"] == "new"
+    assert filt["default-action"] == "accept"
+    assert filt["log"] is True
+    assert filt["rule-order"] == ["1"]
+    assert filt["rules"] == rules_before
+
+
+def test_filter_edit_works_before_first_rule(auth_client, store):
+    store.data["ipv4"]["filters"]["forward"] = {
+        "rule-order": [], "description": "", "default-action": "accept", "log": False,
+    }
+    auth_client.post(
+        "/filter_add",
+        data={"mode": "edit", "ip_version": "ipv4", "type": "forward",
+              "description": "fwd", "default_action": "drop"},
+    )
+    assert store.data["ipv4"]["filters"]["forward"]["default-action"] == "drop"
+
+
+def test_filter_edit_missing_filter_does_not_create_it(auth_client, store):
+    auth_client.post(
+        "/filter_add",
+        data={"mode": "edit", "ip_version": "ipv4", "type": "output",
+              "description": "d", "default_action": "drop"},
+    )
+    assert "output" not in store.data["ipv4"]["filters"]
+
+
+def test_filter_add_refuses_existing_filter(auth_client, store):
+    before = dict(store.data["ipv4"]["filters"]["input"])
+    auth_client.post(
+        "/filter_add",
+        data={"ip_version": "ipv4", "type": "input", "description": "clobber",
+              "default_action": "accept"},
+    )
+    assert store.data["ipv4"]["filters"]["input"] == before

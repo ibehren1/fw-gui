@@ -118,9 +118,11 @@ from package.filter_functions import (
     assemble_list_of_filters,
     delete_filter_rule_from_data,
     filter_next_rule_numbers,
+    get_filter_detail,
     move_filter_rule_in_data,
     reorder_filter_rule_in_data,
     resequence_filter_rules_in_data,
+    update_filter_in_data,
 )
 from package.flowtable_functions import (
     add_flowtable_to_data,
@@ -1563,25 +1565,22 @@ def chain_view():
 @requires_firewall
 def filter_add():
     """
-    Handle filter addition requests.
+    Handle filter add and edit requests.
 
-    Endpoint that processes filter creation. Supports both GET and POST methods.
-    Requires user to be logged in.
-
-    For POST requests:
-    - Adds new filter and redirects to filter view page
-
-    For GET requests:
-    - Displays filter creation form with file list, snapshots and flowtables
-
-    Args:
-        None
+    GET shows the filter form: blank, or with ?filter=<ip_version>,<type>
+    prefilled to edit that filter's own options. POST with mode=edit updates an
+    existing filter (description, default action, logging; rules untouched);
+    any other POST adds a new filter.
 
     Returns:
-        Response: Redirect to filter view or rendered filter add form template
+        Response: Redirect to the filter's section of the filter view, or the
+                  rendered filter form template
     """
     if request.method == "POST":
-        add_filter_to_data(session, request)
+        if request.form.get("mode") == "edit":
+            update_filter_in_data(session, request)
+        else:
+            add_filter_to_data(session, request)
 
         return redirect(
             url_for(
@@ -1590,19 +1589,29 @@ def filter_add():
             )
         )
 
-    else:
-        file_list = list_user_files(session)
-        snapshot_list = list_snapshots(session)
-        flowtable_list = list_flowtables(session)
+    filter_detail = None
+    if request.args.get("filter"):
+        ip_version, _, filter_type = request.args["filter"].partition(",")
+        if ip_version in ("ipv4", "ipv6") and filter_type:
+            filter_detail = get_filter_detail(session, ip_version, filter_type)
+        else:
+            flash("Choose a filter to edit.", "danger")
+        if filter_detail is None:
+            return redirect(url_for("filter_view"))
 
-        return render_template(
-            "filter_add_form.html",
-            file_list=file_list,
-            snapshot_list=snapshot_list,
-            flowtable_list=flowtable_list,
-            firewall_name=session["firewall_name"],
-            username=session["username"],
-        )
+    file_list = list_user_files(session)
+    snapshot_list = list_snapshots(session)
+    flowtable_list = list_flowtables(session)
+
+    return render_template(
+        "filter_add_form.html",
+        filter_detail=filter_detail,
+        file_list=file_list,
+        snapshot_list=snapshot_list,
+        flowtable_list=flowtable_list,
+        firewall_name=session["firewall_name"],
+        username=session["username"],
+    )
 
 
 @app.route("/filter_rule_add", methods=["GET", "POST"])

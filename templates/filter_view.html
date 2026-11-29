@@ -32,6 +32,7 @@
                 <span class="meta">{{ filter_list|length }} rule{{ "" if filter_list|length == 1 else "s" }}</span>
             </div>
             <div class="block-actions">
+                <a href="{{ url_for('filter_add', filter=ip_version ~ ',' ~ key) }}" class="btn btn-sm" title="Edit filter {{ key }}: description, default action, logging">Edit filter</a>
                 <form action="/filter_rules_resequence" method="post" class="resequence-form">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="filter" value="{{ ip_version }},{{ key }}">

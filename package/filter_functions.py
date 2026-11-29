@@ -115,45 +115,120 @@ def add_filter_to_data(session, request):
         session: Flask session object containing data directory and firewall name
         request: Flask request object containing form data for the new filter
 
-    The function:
-    - Extracts filter details from the request form
-    - Creates necessary data structures if they don't exist
-    - Adds the filter configuration
-    - Writes changes back to the data file
+    Form data expected:
+        ip_version: ipv4/ipv6
+        type: input/forward/output (the filter's name)
+        description, default_action
+        logging: Optional, enables enable-default-log if present
+
+    A filter that already exists is left alone: its options are changed with
+    update_filter_in_data (the edit form), so a repeated add cannot silently
+    overwrite them.
+
+    Returns:
+        bool: True if the filter was added, False if it already existed
     """
-    # Get user's data
     user_data = read_user_data_file(f'{session["data_dir"]}/{session["firewall_name"]}')
 
-    # Set local vars from posted form data
     ip_version = request.form["ip_version"]
     type = request.form["type"]
-    description = request.form["description"]
-    default_action = request.form["default_action"]
-    if "logging" in request.form:
-        log = request.form["logging"]
-    else:
-        log = False
 
-    # Check and create higher level data structure if it does not exist
-    if ip_version not in user_data:
-        user_data[ip_version] = {}
-    if "filters" not in user_data[ip_version]:
-        user_data[ip_version]["filters"] = {}
-    if type not in user_data[ip_version]["filters"]:
-        user_data[ip_version]["filters"][type] = {}
-        user_data[ip_version]["filters"][type]["rule-order"] = []
+    filters = user_data.setdefault(ip_version, {}).setdefault("filters", {})
+    if type in filters:
+        flash(
+            f"Filter {ip_version}/{type} already exists. Use Edit on the filter to change its options.",
+            "warning",
+        )
+        return False
 
-    # Add filter to data structure
-    user_data[ip_version]["filters"][type]["description"] = description
-    user_data[ip_version]["filters"][type]["default-action"] = default_action
-    user_data[ip_version]["filters"][type]["log"] = log
+    filters[type] = {"rule-order": [], **_filter_options_from_form(request)}
 
-    # Write user_data to file
     write_user_data_file(f'{session["data_dir"]}/{session["firewall_name"]}', user_data)
 
     flash(f"Filter {ip_version}/{type} added.", "success")
 
-    return
+    return True
+
+
+def update_filter_in_data(session, request):
+    """
+    Updates an existing filter's own options: description, default action and
+    default logging. Its rules and rule order are untouched. The IP version
+    and type (input/forward/output) cannot change here.
+
+    Args:
+        session: Flask session object containing data directory and firewall name
+        request: Flask request object with the same form fields as add_filter_to_data
+
+    Returns:
+        bool: True if the filter was updated, False if it does not exist
+    """
+    user_data = read_user_data_file(f'{session["data_dir"]}/{session["firewall_name"]}')
+
+    ip_version = request.form["ip_version"]
+    type = request.form["type"]
+
+    fw_filter = _get_filter_options(user_data, ip_version, type)
+    if fw_filter is None:
+        return False
+
+    fw_filter.update(_filter_options_from_form(request))
+
+    write_user_data_file(f'{session["data_dir"]}/{session["firewall_name"]}', user_data)
+
+    flash(f"Filter {ip_version}/{type} updated.", "success")
+
+    return True
+
+
+def get_filter_detail(session, ip_version, type):
+    """
+    Returns a filter's own options, to prefill the filter edit form.
+
+    Args:
+        session: Flask session object containing data directory and firewall name
+        ip_version: Either "ipv4" or "ipv6"
+        type: The filter name (input/forward/output)
+
+    Returns:
+        dict: ip_version, type, description, default_action, log
+        None: If the filter does not exist (a danger message is flashed)
+    """
+    user_data = read_user_data_file(f'{session["data_dir"]}/{session["firewall_name"]}') or {}
+
+    fw_filter = _get_filter_options(user_data, ip_version, type)
+    if fw_filter is None:
+        return None
+
+    return {
+        "ip_version": ip_version,
+        "type": type,
+        "description": fw_filter.get("description", ""),
+        "default_action": fw_filter.get("default-action", ""),
+        "log": bool(fw_filter.get("log", False)),
+    }
+
+
+def _filter_options_from_form(request):
+    """The filter's own option fields from the add/edit form."""
+    return {
+        "description": request.form["description"],
+        "default-action": request.form["default_action"],
+        "log": "logging" in request.form,
+    }
+
+
+def _get_filter_options(user_data, ip_version, type):
+    """
+    Returns the filter dict for editing its options. Unlike _get_filter it
+    does not require a "rules" key: a filter added through the form has none
+    until its first rule.
+    """
+    fw_filter = ((user_data or {}).get(ip_version) or {}).get("filters", {}).get(type)
+    if not isinstance(fw_filter, dict):
+        flash(f"Filter {ip_version}/{type} does not exist.", "danger")
+        return None
+    return fw_filter
 
 
 def filter_defaults(session):
