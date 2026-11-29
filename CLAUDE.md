@@ -31,7 +31,7 @@ bandit -c pyproject.toml -r .
 # Docker builds (run bandit + pytest first, then buildx)
 make local    # Local Docker image only
 make dev      # Push to internal registry
-make pubdev   # Push dev build to Docker Hub (PRs also publish dev-{VERSION} + dev-latest via ci.yml)
+make pubdev   # Push dev build to Docker Hub (manual only; PRs publish dev-{VERSION} + dev-latest to GHCR only via ci.yml)
 make prod     # Push production build to Docker Hub (manual fallback)
 # Releases: every push to master whose version has no release yet runs
 # .github/workflows/publish.yml: tests, push {VERSION} + latest to GHCR and
