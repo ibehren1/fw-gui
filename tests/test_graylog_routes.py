@@ -185,3 +185,17 @@ def test_plain_http_warning(auth_client, store):
     store(data)
     body = _get(auth_client, "/graylog_settings").get_data(as_text=True)
     assert "plain HTTP" in body
+
+
+@pytest.mark.parametrize("page,kind,patched", [
+    ("/chain_view", "chain", "app.assemble_detail_list_of_chains"),
+    ("/filter_view", "filter", "app.assemble_detail_list_of_filters"),
+])
+def test_logs_button_on_chain_and_filter_views(auth_client, store, page, kind, patched):
+    listing = {"ipv4": {"corp_desktop_out": {"description": "", "rules": []}}}
+    for configured, expected in ((False, False), (True, True)):
+        store(config(source="fw") if configured else config())
+        with patch(patched, return_value=listing):
+            body = _get(auth_client, page).get_data(as_text=True)
+        link = f'href="/logs?element=ipv4:{kind}:corp_desktop_out&amp;range=1h"'
+        assert (link in body) is expected, (page, configured)

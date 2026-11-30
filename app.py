@@ -157,6 +157,7 @@ from package.graylog_settings import (
     get_settings,
     read_session_config,
     save_session_settings,
+    session_graylog_configured,
 )
 from package.host_key_store import (
     HostKeyMismatch,
@@ -1623,6 +1624,7 @@ def chain_view():
         snapshot_list=snapshot_list,
         firewall_name=session["firewall_name"],
         username=session["username"],
+        graylog_on=session_graylog_configured(session),
         **session_release_context(session),
     )
 
@@ -1924,6 +1926,7 @@ def filter_view():
         interface_list=list_interfaces(session),
         firewall_name=session["firewall_name"],
         username=session["username"],
+        graylog_on=session_graylog_configured(session),
         **session_release_context(session),
     )
 

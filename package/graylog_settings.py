@@ -163,3 +163,8 @@ def clear_session_settings(session):
     user_data = read_session_config(session)
     clear_settings(user_data)
     write_user_data_file(_config_path(session), user_data)
+
+
+def session_graylog_configured(session):
+    """Whether the selected config has Graylog set up (for Logs links)."""
+    return get_settings(read_session_config(session))["configured"]

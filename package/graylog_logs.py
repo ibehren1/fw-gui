@@ -148,14 +148,35 @@ def prefix_index(elements):
     return index
 
 
+def group_key(family, kind, name):
+    """Id of a whole chain/filter, e.g. ``ipv4:chain:wan_in``."""
+    return f"{family}:{kind}:{name}"
+
+
+def element_matches(element, key):
+    """``key`` names this element, or the chain/filter it belongs to."""
+    return element["key"] == key or element["key"].startswith(key + ":")
+
+
+def element_groups(elements):
+    """``[(group key, label), ...]`` of chains/filters with a logged element."""
+    seen = {}
+    for e in elements:
+        if e["logged"]:
+            key = group_key(e["family"], e["kind"], e["name"])
+            seen.setdefault(key, f"{e['family']} {e['name']}{' filter' if e['kind'] == 'filter' else ''}")
+    return list(seen.items())
+
+
 def select_elements(elements, actions=None, element=None):
     """
-    Logged elements to query: one element by key, else those whose configured
-    action is in ``actions`` (all logged elements when ``actions`` is empty).
+    Logged elements to query: one element (or every element of one
+    chain/filter) by key, else those whose configured action is in
+    ``actions`` (all logged elements when ``actions`` is empty).
     """
     logged = [e for e in elements if e["logged"]]
     if element:
-        return [e for e in logged if e["key"] == element]
+        return [e for e in logged if element_matches(e, element)]
     if actions:
         return [e for e in logged if e["action"] in actions]
     return logged
@@ -335,7 +356,7 @@ def parse_params(args, elements):
     if actions not in ACTION_FILTERS:
         actions = DEFAULT_ACTIONS
     element = args.get("element") or ""
-    if element and element not in {e["key"] for e in elements}:
+    if element and not any(element_matches(e, element) for e in elements):
         errors.append("That rule is not in this configuration.")
         element = ""
     params = {"range": range_key, "actions": actions, "element": element,
@@ -424,6 +445,7 @@ def run_query(client, user_data, source, params, cap=MESSAGE_CAP):
         capped=total > len(rows),
         selected=selected,
         elements=elements,
+        groups=element_groups(elements),
         logged_total=sum(1 for e in elements if e["logged"]),
     )
     return view

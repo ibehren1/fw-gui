@@ -32,6 +32,7 @@
                 <span class="meta">{{ filter_list|length }} rule{{ "" if filter_list|length == 1 else "s" }}</span>
             </div>
             <div class="block-actions">
+                {% if graylog_on %}<a href="{{ url_for('logs', element=ip_version ~ ':filter:' ~ key, range='1h') }}" class="btn btn-sm" title="Graylog log lines for filter {{ key }}'s logged rules and default action">Logs</a>{% endif %}
                 <a href="{{ url_for('filter_add', filter=ip_version ~ ',' ~ key) }}" class="btn btn-sm" title="Edit filter {{ key }}: description, default action, logging">Edit filter</a>
                 <form action="/filter_rules_resequence" method="post" class="resequence-form">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

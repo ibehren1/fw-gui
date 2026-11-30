@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from package.graylog_logs import (
+    element_groups,
     parse_params,
     run_query,
     build_view,
@@ -311,3 +312,23 @@ class TestRunQuery:
         params, _ = parse_params({"actions": "all"}, config_elements(user_data))
         view = run_query(client, user_data, "fw", params, cap=2)
         assert view["capped"]
+
+
+class TestGroups:
+    def test_whole_chain_selection(self, user_data):
+        elements = config_elements(user_data)
+        keys = {e["key"] for e in select_elements(elements, element="ipv4:chain:data_center_local")}
+        assert keys == {"ipv4:chain:data_center_local:default",
+                        "ipv4:chain:data_center_local:20",
+                        "ipv4:chain:data_center_local:200"}
+        # a name that is only a prefix of another chain's name does not match
+        assert select_elements(elements, element="ipv4:chain:data_center") == []
+
+    def test_params_accept_group(self, user_data):
+        params, errors = parse_params({"element": "ipv6:filter:input"}, config_elements(user_data))
+        assert params["element"] == "ipv6:filter:input" and errors == []
+
+    def test_groups_listed(self, user_data):
+        groups = dict(element_groups(config_elements(user_data)))
+        assert groups["ipv4:filter:input"] == "ipv4 input filter"
+        assert "ipv4:chain:mgmt_local" not in groups  # nothing logged

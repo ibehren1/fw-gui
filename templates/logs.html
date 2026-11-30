@@ -52,7 +52,9 @@
         <label class="field"><span class="field-label">Rule</span>
             <select name="element" class="form-select">
                 <option value="">All matching rules</option>
-                {% if view %}{% for e in view.elements if e.logged %}
+                {% if view %}{% for key, label in view.groups %}
+                <option value="{{ key }}" {% if params.element == key %}selected{% endif %}>{{ label }} &middot; all logged rules</option>
+                {% endfor %}{% for e in view.elements if e.logged %}
                 <option value="{{ e.key }}" {% if params.element == e.key %}selected{% endif %}>{{ e.family }} {{ e.name }}{{ " filter" if e.kind == "filter" }} &middot; {{ e.rule }} ({{ e.action }})</option>
                 {% endfor %}{% endif %}
             </select>
