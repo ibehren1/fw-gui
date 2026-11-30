@@ -239,11 +239,36 @@ custom type `type_label` / `type_color`, and `addresses` (CIDR strings and the
 display only, never pushed), `system`
 (`{hostname, port}`, plus `host_key` `{host, type, key, pinned}` once the
 device's SSH host key is pinned — on the first connection, or by the config
-import — and optional `vyos_release` `{rolling, milestone, last_used_all}`,
-absent meaning stable), `origin` (`quick_start` or `import`, only on configs
+import — optional `vyos_release` `{rolling, milestone, last_used_all}`,
+absent meaning stable, and optional `graylog` `{url, token_enc, source, tls,
+ca_pem}` for the Logs page (see below)), `origin` (`quick_start` or `import`, only on configs
 created that way), and on snapshot docs
 `firewall`/`snapshot`/`tag`. Under each `ipv4`/`ipv6`: `groups`, `chains`,
 `filters` (identical shape for both IP versions).
+
+**Graylog settings** (`system.graylog`, as of 4.4.3; `package/graylog_settings.py`).
+`url` is the Graylog base URL (http/https only, no credentials, query or
+fragment). `token_enc` is the access token, Fernet-encrypted with a key derived
+from APP_SECRET_KEY under its own context string, so it is not the session-secret
+key. It is never logged or rendered back, and it is unreadable after an
+APP_SECRET_KEY change, which makes the user enter it again. `source` is the
+syslog `source` to match; blank means the config's SSH hostname. `tls` is
+`verify`, `insecure` or `ca`, and `ca_pem` holds the PEM bundle for `ca`.
+Display only, like `host_key`: never rendered into the pushed config. Backups,
+snapshots and exports carry the ciphertext only, and the import never writes
+it.
+
+The Logs page reads only core Graylog fields (`timestamp`, `source`,
+`message`), so no extractor is needed. It maps each line back to the config
+by log prefix, rebuilt the way vyos-1x writes it:
+
+- rule: `{family}-{hook}-{name}-{rule}-{A}`;
+- default action: `{family}-{(hook + "-" + name)[:19]}-default-{A}`.
+
+`hook` is `NAM` for a named chain, or `INP` / `FWD` / `OUT` for a filter (with
+name `filter`), and `A` is the action's first letter. Counts and samples come
+from `POST /api/views/search/sync` (count pivots, and a `messages` search type
+sorted newest first).
 
 **Chain rule** (keyed by id directly under the chain; a full match/action rule):
 
