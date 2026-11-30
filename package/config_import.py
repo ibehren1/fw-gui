@@ -442,9 +442,10 @@ class _Builder:
             else:
                 # VyOS's implicit default for a base filter.
                 default_action = "accept"
-            # generate_config emits the pre-1.4 spelling, enable-default-log;
-            # a device's default-log is left in extra items.
-            log = "True" if self.flag(cfg, "enable-default-log", base) else False
+            # VyOS 1.4+ spells it default-log, as generate_config emits. The
+            # pre-1.4 enable-default-log is not modelled (it is not a valid
+            # path on 1.4+), so it stays in extra items verbatim.
+            log = self.flag(cfg, "default-log", base)
             stored = {
                 "rule-order": [],
                 "description": description,

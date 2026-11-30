@@ -932,7 +932,10 @@ class TestConfigRoutes:
                 data={"file": "my_fw/delete/snap1"},
             )
             assert resp.status_code == 302
-            mock_delete.assert_called_once()
+            assert resp.headers["Location"].endswith("/snapshots")
+            mock_delete.assert_called_once_with("data/testuser/my_fw/snap1")
+        with auth_client.session_transaction() as sess:
+            assert ("success", "Deleted snapshot snap1.") in sess["_flashes"]
 
     def test_select_firewall_config_snapshot_diff(self, auth_client):
         resp = auth_client.post(

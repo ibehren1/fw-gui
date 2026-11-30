@@ -393,7 +393,8 @@ def test_generate_config_filter_disable_and_log(mock_session, patch_read):
     assert "set firewall ipv4 forward filter rule 10 disable" in config
     assert "set firewall ipv4 forward filter rule 10 log" in config
     # The filter-level default-log should also be present
-    assert "set firewall ipv4 forward filter enable-default-log" in config
+    assert "set firewall ipv4 forward filter default-log" in config
+    assert "enable-default-log" not in config
 
 
 # ===========================================================================

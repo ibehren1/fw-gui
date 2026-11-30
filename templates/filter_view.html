@@ -32,11 +32,12 @@
                 <span class="meta">{{ filter_list|length }} rule{{ "" if filter_list|length == 1 else "s" }}</span>
             </div>
             <div class="block-actions">
+                <a href="{{ url_for('filter_add', filter=ip_version ~ ',' ~ key) }}" class="btn btn-sm" title="Edit filter {{ key }}: description, default action, logging">Edit filter</a>
                 <form action="/filter_rules_resequence" method="post" class="resequence-form">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="filter" value="{{ ip_version }},{{ key }}">
                     <button type="submit" class="btn btn-sm"
-                            onclick="return confirm('Renumber all rules in {{ key }} to 10, 20, 30...?\n\nA config push only adds the new rule numbers. Remove the old rule numbers on the firewall, or delete and re-push the filter.')">Resequence</button>
+                            data-confirm="Renumber all rules in {{ key }} to 10, 20, 30...?&#10;&#10;A config push only adds the new rule numbers. Remove the old rule numbers on the firewall, or delete and re-push the filter.">Resequence</button>
                 </form>
                 <form action="/filter_rule_add" method="get" class="add-rule-form">
                     <input type="hidden" name="filter" value="{{ ip_version }},{{ key }}">
@@ -116,7 +117,7 @@
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <input type="hidden" name="rule" value="{{ ip_version }},{{ key }},{{ rule.number }}">
                             <button type="submit" class="ib ib-danger" title="Delete rule {{ rule.number }}"
-                                    onclick="return confirm('Delete rule {{ rule.number }}?')">&times;</button>
+                                    data-confirm="Delete rule {{ rule.number }}?">&times;</button>
                         </form>
                     </td>
                 </tr>

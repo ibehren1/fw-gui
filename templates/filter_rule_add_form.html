@@ -117,8 +117,12 @@
                     <label for="jump_target" class="form-label">Target</label>
                     <div class="action-targets">
                         <select name="jump_target" id="jump_target" class="form-select">
+                            {#- A stored filter rule keeps fw_chain as the bare chain name, so
+                                editing posts "target" without the IP version; the jump chain is
+                                always in the filter's own family. -#}
+                            {% set current_jump = rule_detail.target if (rule_detail.target and ',' in rule_detail.target) else ((rule_detail.ip_version or (filter_name or '').split(',')[0]) ~ ',' ~ (rule_detail.target or '')) %}
                             {% for chain in chain_list %}
-                            <option value='{{chain[0]}},{{chain[1]}}' {% if rule_detail.target == chain[0] + ',' + chain[1] %}selected{% endif %}>
+                            <option value='{{chain[0]}},{{chain[1]}}' {% if current_jump == chain[0] ~ ',' ~ chain[1] %}selected{% endif %}>
                                 {{chain[0]}}: {{chain[1]}}
                             </option>
                             {% endfor %}

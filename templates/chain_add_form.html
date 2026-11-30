@@ -1,17 +1,24 @@
 {% extends "basic_page.html" %}
 {% block body %}
+{%- set editing = chain_detail is not none -%}
+{%- set current_action = chain_detail.default_action if editing and chain_detail.default_action else 'accept' -%}
 <div class="chain-form">
     <div class="form-header">
-        <h2 class="section-title">Add Chain</h2>
+        <h2 class="section-title">{{ "Edit Chain" if editing else "Add Chain" }}</h2>
         <p class="section-description">
-            Chains contain firewall rules and define how traffic is processed. 
+            {% if editing %}
+            Change this chain's description and default policy. Its rules are not affected.
+            The name and IP version cannot be changed here.
+            {% else %}
+            Chains contain firewall rules and define how traffic is processed.
             Configure the chain properties and default policy.
+            {% endif %}
             <a href="https://docs.vyos.io/en/sagitta/configuration/firewall/general.html" target="_blank" class="docs_link">
                 Documentation ↗
             </a>
         </p>
     </div>
-    
+
     {% with flashed_messages = get_flashed_messages(with_categories=true) %}
     {% if flashed_messages %}
     <div class="flash-messages">
@@ -23,107 +30,90 @@
     </div>
     {% endif %}
     {% endwith %}
-    
+
     <form action="/chain_add" method="post" class="form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <input type="hidden" name="type" value="add">
-        
+        <input type="hidden" name="mode" value="{{ 'edit' if editing else 'add' }}">
+
         <div class="form-grid">
             <div class="form-section">
                 <h3 class="subsection-title">Basic Configuration</h3>
-                
+
                 <div class="form-group">
                     <label for="fw_chain" class="form-label">Chain Name</label>
-                    <input type="text" name="fw_chain" id="fw_chain" class="form-input" 
-                           value="{{ chain_detail.chain_name if chain_detail and chain_detail.chain_name else '' }}" 
-                           placeholder="Enter chain name" required>
+                    <input type="text" name="fw_chain" id="fw_chain" class="form-input"
+                           value="{{ chain_detail.chain_name if editing else '' }}"
+                           placeholder="Enter chain name" required{% if editing %} readonly{% else %}
+                           pattern="[A-Za-z0-9][A-Za-z0-9_\-]*"{% endif %}>
+                    {% if not editing %}<small class="form-help">Letters, digits, - and _</small>{% endif %}
                 </div>
-                
+
                 <div class="form-group">
                     <label for="description" class="form-label">Description (Optional)</label>
-                    <input type="text" name="description" id="description" class="form-input" 
-                           value="{{ chain_detail.description if chain_detail and chain_detail.description else '' }}" 
+                    <input type="text" name="description" id="description" class="form-input"
+                           value="{{ chain_detail.description if editing and chain_detail.description else '' }}"
                            placeholder="Brief description of the chain">
                 </div>
-                
+
                 <div class="form-group">
                     <label class="form-label">IP Version</label>
+                    {% if editing %}
+                    <input type="hidden" name="ip_version" value="{{ chain_detail.ip_version }}">
                     <div class="radio-group">
                         <label class="radio-item">
-                            <input type="radio" name="ip_version" value="ipv4" 
-                                   {% if not chain_detail or not chain_detail.ip_version or chain_detail.ip_version == 'ipv4' %}checked{% endif %}>
+                            <input type="radio" checked disabled>
+                            <span>{{ "IPv4" if chain_detail.ip_version == "ipv4" else "IPv6" }}</span>
+                        </label>
+                    </div>
+                    {% else %}
+                    <div class="radio-group">
+                        <label class="radio-item">
+                            <input type="radio" name="ip_version" value="ipv4" checked>
                             <span>IPv4</span>
                         </label>
                         <label class="radio-item">
-                            <input type="radio" name="ip_version" value="ipv6" 
-                                   {% if chain_detail and chain_detail.ip_version == 'ipv6' %}checked{% endif %}>
+                            <input type="radio" name="ip_version" value="ipv6">
                             <span>IPv6</span>
                         </label>
                     </div>
+                    {% endif %}
                 </div>
             </div>
-            
+
             <div class="form-section">
                 <h3 class="subsection-title">Chain Policy</h3>
-                
+
                 <div class="form-group">
                     <label class="form-label">Default Action</label>
                     <div class="radio-group">
+                        {% set actions = ['accept', 'drop', 'reject'] %}
+                        {% if current_action not in actions %}{% set actions = actions + [current_action] %}{% endif %}
+                        {% for action in actions %}
                         <label class="radio-item">
-                            <input type="radio" name="default_action" value="accept" 
-                                   {% if not chain_detail or not chain_detail.default_action or chain_detail.default_action == 'accept' %}checked{% endif %}>
-                            <span>Accept</span>
+                            <input type="radio" name="default_action" value="{{ action }}"
+                                   {% if action == current_action %}checked{% endif %}>
+                            <span>{{ action|capitalize }}</span>
                         </label>
-                        <label class="radio-item">
-                            <input type="radio" name="default_action" value="drop" 
-                                   {% if chain_detail and chain_detail.default_action == 'drop' %}checked{% endif %}>
-                            <span>Drop</span>
-                        </label>
-                        <label class="radio-item">
-                            <input type="radio" name="default_action" value="reject" 
-                                   {% if chain_detail and chain_detail.default_action == 'reject' %}checked{% endif %}>
-                            <span>Reject</span>
-                        </label>
+                        {% endfor %}
                     </div>
                     <small class="form-help">Default action for packets that don't match any rules</small>
                 </div>
-                
-                <div class="form-group">
-                    <label class="form-label">Chain Type</label>
-                    <div class="radio-group">
-                        <label class="radio-item">
-                            <input type="radio" name="chain_type" value="input" 
-                                   {% if not chain_detail or not chain_detail.chain_type or chain_detail.chain_type == 'input' %}checked{% endif %}>
-                            <span>Input</span>
-                        </label>
-                        <label class="radio-item">
-                            <input type="radio" name="chain_type" value="output" 
-                                   {% if chain_detail and chain_detail.chain_type == 'output' %}checked{% endif %}>
-                            <span>Output</span>
-                        </label>
-                        <label class="radio-item">
-                            <input type="radio" name="chain_type" value="forward" 
-                                   {% if chain_detail and chain_detail.chain_type == 'forward' %}checked{% endif %}>
-                            <span>Forward</span>
-                        </label>
-                    </div>
-                </div>
-                
+
                 <div class="form-group">
                     <label class="form-label">Enable Logging</label>
                     <label class="checkbox-item">
-                        <input type="checkbox" name="enable_logging" value="true" 
-                               {% if chain_detail and chain_detail.enable_logging %}checked{% endif %}>
-                        <span class="checkbox-label">Log dropped packets</span>
+                        <input type="checkbox" name="logging" value="true"
+                               {% if editing and chain_detail.enable_logging %}checked{% endif %}>
+                        <span class="checkbox-label">Log packets that reach the default action</span>
                     </label>
-                    <small class="form-help">Enable logging for packets that are dropped by this chain</small>
+                    <small class="form-help">Sets default-log: logs packets no rule matched</small>
                 </div>
             </div>
         </div>
-        
+
         <div class="form-actions">
-            <button type="submit" class="btn btn-primary">Add Chain</button>
-            <a href="{{ url_for('chain_view') }}" class="btn btn-secondary">Cancel</a>
+            <button type="submit" class="btn btn-primary">{{ "Save Chain" if editing else "Add Chain" }}</button>
+            <a href="{{ url_for('chain_view', _anchor=chain_detail.ip_version ~ chain_detail.chain_name) if editing else url_for('chain_view') }}" class="btn btn-secondary">Cancel</a>
         </div>
     </form>
 </div>

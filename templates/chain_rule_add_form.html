@@ -137,6 +137,16 @@
                                        {% if rule_detail.source_address_type == 'network_group' %}checked{% endif %}>
                                 <span>Network Group</span>
                             </label>
+                            <label class="radio-item">
+                                <input type="radio" name="source_address_type" value="domain_group" 
+                                       {% if rule_detail.source_address_type == 'domain_group' %}checked{% endif %}>
+                                <span>Domain Group</span>
+                            </label>
+                            <label class="radio-item">
+                                <input type="radio" name="source_address_type" value="mac_group" 
+                                       {% if rule_detail.source_address_type == 'mac_group' %}checked{% endif %}>
+                                <span>MAC Group</span>
+                            </label>
                         </div>
                         <div class="input-column">
                             <input type="text" name="source_address" id="source_address" class="form-input" 
@@ -156,6 +166,26 @@
                                 {% for group in group_list|selectattr('group_type', 'equalto', 'network-group')|list %}
                                 <option value="{{ group.ip_version }},{{ group.group_name }}" data-ip-version="{{ group.ip_version }}"
                                         {% if rule_detail.source_address_type == 'network_group' and rule_detail.source_address == group.group_name %}selected{% endif %}>
+                                    {{ group.group_name }}
+                                </option>
+                                {% endfor %}
+                            </select>
+                            {#- Domain and MAC groups are not per IP version, so they skip the
+                                group-select filter; a legacy copy under both families lists once. -#}
+                            <select name="source_domain_group" id="source_domain_group" class="form-select">
+                                <option value="">Select domain group</option>
+                                {% for group in group_list|selectattr('group_type', 'equalto', 'domain-group')|unique(attribute='group_name')|list %}
+                                <option value="{{ group.ip_version }},{{ group.group_name }}"
+                                        {% if rule_detail.source_address_type == 'domain_group' and rule_detail.source_address == group.group_name %}selected{% endif %}>
+                                    {{ group.group_name }}
+                                </option>
+                                {% endfor %}
+                            </select>
+                            <select name="source_mac_group" id="source_mac_group" class="form-select">
+                                <option value="">Select MAC group</option>
+                                {% for group in group_list|selectattr('group_type', 'equalto', 'mac-group')|unique(attribute='group_name')|list %}
+                                <option value="{{ group.ip_version }},{{ group.group_name }}"
+                                        {% if rule_detail.source_address_type == 'mac_group' and rule_detail.source_address == group.group_name %}selected{% endif %}>
                                     {{ group.group_name }}
                                 </option>
                                 {% endfor %}
@@ -182,7 +212,7 @@
                                    placeholder="80, 443, 1000-2000">
                             <select name="source_port_group" id="source_port_group" class="form-select">
                                 <option value="">Select port group</option>
-                                {% for group in group_list|selectattr('group_type', 'equalto', 'port-group')|list %}
+                                {% for group in group_list|selectattr('group_type', 'equalto', 'port-group')|unique(attribute='group_name')|list %}
                                 <option value="{{ group.ip_version }},{{ group.group_name }}" 
                                         {% if rule_detail.source_port == group.group_name %}selected{% endif %}>
                                     {{ group.group_name }}
@@ -215,6 +245,16 @@
                                        {% if rule_detail.dest_address_type == 'network_group' %}checked{% endif %}>
                                 <span>Network Group</span>
                             </label>
+                            <label class="radio-item">
+                                <input type="radio" name="dest_address_type" value="domain_group" 
+                                       {% if rule_detail.dest_address_type == 'domain_group' %}checked{% endif %}>
+                                <span>Domain Group</span>
+                            </label>
+                            <label class="radio-item">
+                                <input type="radio" name="dest_address_type" value="mac_group" 
+                                       {% if rule_detail.dest_address_type == 'mac_group' %}checked{% endif %}>
+                                <span>MAC Group</span>
+                            </label>
                         </div>
                         <div class="input-column">
                             <input type="text" name="dest_address" id="dest_address" class="form-input" 
@@ -234,6 +274,26 @@
                                 {% for group in group_list|selectattr('group_type', 'equalto', 'network-group')|list %}
                                 <option value="{{ group.ip_version }},{{ group.group_name }}" data-ip-version="{{ group.ip_version }}"
                                         {% if rule_detail.dest_address_type == 'network_group' and rule_detail.dest_address == group.group_name %}selected{% endif %}>
+                                    {{ group.group_name }}
+                                </option>
+                                {% endfor %}
+                            </select>
+                            {#- Domain and MAC groups are not per IP version, so they skip the
+                                group-select filter; a legacy copy under both families lists once. -#}
+                            <select name="dest_domain_group" id="dest_domain_group" class="form-select">
+                                <option value="">Select domain group</option>
+                                {% for group in group_list|selectattr('group_type', 'equalto', 'domain-group')|unique(attribute='group_name')|list %}
+                                <option value="{{ group.ip_version }},{{ group.group_name }}"
+                                        {% if rule_detail.dest_address_type == 'domain_group' and rule_detail.dest_address == group.group_name %}selected{% endif %}>
+                                    {{ group.group_name }}
+                                </option>
+                                {% endfor %}
+                            </select>
+                            <select name="dest_mac_group" id="dest_mac_group" class="form-select">
+                                <option value="">Select MAC group</option>
+                                {% for group in group_list|selectattr('group_type', 'equalto', 'mac-group')|unique(attribute='group_name')|list %}
+                                <option value="{{ group.ip_version }},{{ group.group_name }}"
+                                        {% if rule_detail.dest_address_type == 'mac_group' and rule_detail.dest_address == group.group_name %}selected{% endif %}>
                                     {{ group.group_name }}
                                 </option>
                                 {% endfor %}
@@ -260,7 +320,7 @@
                                    placeholder="80, 443, 1000-2000">
                             <select name="dest_port_group" id="dest_port_group" class="form-select">
                                 <option value="">Select port group</option>
-                                {% for group in group_list|selectattr('group_type', 'equalto', 'port-group')|list %}
+                                {% for group in group_list|selectattr('group_type', 'equalto', 'port-group')|unique(attribute='group_name')|list %}
                                 <option value="{{ group.ip_version }},{{ group.group_name }}" 
                                         {% if rule_detail.dest_port == group.group_name %}selected{% endif %}>
                                     {{ group.group_name }}

@@ -89,7 +89,7 @@
                                     title="Load snapshot {{ snapshot.name }}">Load</button>
                             <button type="submit" name="file" value="{{ snapshot.id }}/delete/{{ snapshot.name }}" class="ib ib-danger"
                                     title="Delete snapshot {{ snapshot.name }}"
-                                    onclick="return confirm('Delete snapshot {{ snapshot.name }}?')">&times;</button>
+                                    data-confirm="Delete snapshot {{ snapshot.name }}?">&times;</button>
                         </td>
                     </tr>
                     {% endfor %}

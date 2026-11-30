@@ -263,7 +263,7 @@ def render_config(user_data):
                 )
                 if filter_log:
                     config.append(
-                        f"set firewall {ip_version} {filter_name} filter enable-default-log"
+                        f"set firewall {ip_version} {filter_name} filter default-log"
                     )
                 config.append("\n")
 

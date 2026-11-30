@@ -144,7 +144,7 @@ class TestAddFilterToData:
         with app.test_request_context():
             add_filter_to_data(mock_session, req)
 
-        assert capture.written_data["ipv4"]["filters"]["output"]["log"] == "on"
+        assert capture.written_data["ipv4"]["filters"]["output"]["log"] is True
 
     def test_add_ipv6_filter(self, app, mock_session, mock_read_write):
         data = _minimal_data()

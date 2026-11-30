@@ -75,9 +75,13 @@ from package.chain_functions import (
     chain_defaults,
     assemble_list_of_chains,
     chain_next_rule_numbers,
+    delete_chain_from_data,
     delete_rule_from_data,
+    duplicate_chain_in_data,
+    get_chain_detail,
     move_chain_rule_in_data,
     reorder_chain_rule_in_data,
+    update_chain_in_data,
     resequence_chain_rules_in_data,
     toggle_chain_rule_logging_in_data,
 )
@@ -116,9 +120,11 @@ from package.filter_functions import (
     assemble_list_of_filters,
     delete_filter_rule_from_data,
     filter_next_rule_numbers,
+    get_filter_detail,
     move_filter_rule_in_data,
     reorder_filter_rule_in_data,
     resequence_filter_rules_in_data,
+    update_filter_in_data,
 )
 from package.flowtable_functions import (
     add_flowtable_to_data,
@@ -1264,46 +1270,51 @@ def flowtable_view():
 @requires_firewall
 def chain_add():
     """
-    Handle chain addition requests.
+    Handle chain add and edit requests.
 
-    Endpoint that processes chain creation. Supports both GET and POST methods.
-    Requires user to be logged in.
-
-    For POST requests:
-    - Adds new chain to the data using form input
-    - Redirects to chain view page
-
-    For GET requests:
-    - Displays the chain addition form with file and snapshot lists
-
-    Args:
-        None
+    GET shows the chain form: blank, or with ?fw_chain=<ip_version>,<name>
+    prefilled to edit that chain's own options. POST with mode=edit updates an
+    existing chain (description, default action, default-log; rules untouched,
+    no rename); any other POST adds a new chain.
 
     Returns:
-        Response: On POST - Redirect to chain view page
-                 On GET - Rendered chain add form template
+        Response: On POST - Redirect to the chain's section of the chain view
+                 On GET - Rendered chain form template
     """
     if request.method == "POST":
-        add_chain_to_data(session, request)
+        if request.form.get("mode") == "edit":
+            update_chain_in_data(session, request)
+        elif add_chain_to_data(session, request) is None:
+            return redirect(url_for("chain_add"))
 
         return redirect(
             url_for(
                 "chain_view",
-                _anchor=request.form["ip_version"] + request.form["fw_chain"],
+                _anchor=request.form["ip_version"] + request.form["fw_chain"].strip(),
             )
         )
 
-    else:
-        file_list = list_user_files(session)
-        snapshot_list = list_snapshots(session)
+    chain_detail = None
+    if request.args.get("fw_chain"):
+        ip_version, _, fw_chain = request.args["fw_chain"].partition(",")
+        if ip_version in ("ipv4", "ipv6") and fw_chain:
+            chain_detail = get_chain_detail(session, ip_version, fw_chain)
+        else:
+            flash("Choose a chain to edit.", "danger")
+        if chain_detail is None:
+            return redirect(url_for("chain_view"))
 
-        return render_template(
-            "chain_add_form.html",
-            file_list=file_list,
-            snapshot_list=snapshot_list,
-            firewall_name=session["firewall_name"],
-            username=session["username"],
-        )
+    file_list = list_user_files(session)
+    snapshot_list = list_snapshots(session)
+
+    return render_template(
+        "chain_add_form.html",
+        chain_detail=chain_detail,
+        file_list=file_list,
+        snapshot_list=snapshot_list,
+        firewall_name=session["firewall_name"],
+        username=session["username"],
+    )
 
 
 @app.route("/chain_rule_add", methods=["GET", "POST"])
@@ -1394,6 +1405,63 @@ def chain_rule_add():
             next_rule_numbers=chain_next_rule_numbers(session),
             rule_detail=rule_detail_defaults,
         )
+
+
+@app.route("/chain_delete", methods=["POST"])
+@login_required
+@requires_firewall
+def chain_delete():
+    """
+    Delete a whole chain, refused while a filter rule jumps to it.
+
+    Returns:
+        Response: Redirect to the chain view, at the chain's section when it
+                  was kept
+    """
+    ip_version, _, fw_chain = request.form["chain"].partition(",")
+    if delete_chain_from_data(session, request):
+        return redirect(url_for("chain_view", _anchor=ip_version))
+    return redirect(url_for("chain_view", _anchor=ip_version + fw_chain))
+
+
+@app.route("/chain_duplicate", methods=["GET", "POST"])
+@login_required
+@requires_firewall
+def chain_duplicate():
+    """
+    Copy a chain under a new name in the same IP version.
+
+    GET ?fw_chain=<ip_version>,<name> shows the form asking for the new name.
+    POST copies the chain's options and rules; on success it redirects to the
+    copy, otherwise back to the form with the reason flashed.
+
+    Returns:
+        Response: Redirect, or the rendered duplicate form
+    """
+    if request.method == "POST":
+        ip_version, _, fw_chain = request.form["chain"].partition(",")
+        new_name = duplicate_chain_in_data(session, request)
+        if new_name:
+            return redirect(url_for("chain_view", _anchor=ip_version + new_name))
+        return redirect(url_for("chain_duplicate", fw_chain=request.form["chain"]))
+
+    ip_version, _, fw_chain = request.args.get("fw_chain", "").partition(",")
+    chain_detail = None
+    if ip_version in ("ipv4", "ipv6") and fw_chain:
+        chain_detail = get_chain_detail(session, ip_version, fw_chain)
+    else:
+        flash("Choose a chain to duplicate.", "danger")
+    if chain_detail is None:
+        return redirect(url_for("chain_view"))
+
+    return render_template(
+        "chain_duplicate_form.html",
+        chain_detail=chain_detail,
+        file_list=list_user_files(session),
+        snapshot_list=list_snapshots(session),
+        firewall_name=session["firewall_name"],
+        username=session["username"],
+    )
 
 
 @app.route("/chain_rule_delete", methods=["POST"])
@@ -1556,25 +1624,22 @@ def chain_view():
 @requires_firewall
 def filter_add():
     """
-    Handle filter addition requests.
+    Handle filter add and edit requests.
 
-    Endpoint that processes filter creation. Supports both GET and POST methods.
-    Requires user to be logged in.
-
-    For POST requests:
-    - Adds new filter and redirects to filter view page
-
-    For GET requests:
-    - Displays filter creation form with file list, snapshots and flowtables
-
-    Args:
-        None
+    GET shows the filter form: blank, or with ?filter=<ip_version>,<type>
+    prefilled to edit that filter's own options. POST with mode=edit updates an
+    existing filter (description, default action, logging; rules untouched);
+    any other POST adds a new filter.
 
     Returns:
-        Response: Redirect to filter view or rendered filter add form template
+        Response: Redirect to the filter's section of the filter view, or the
+                  rendered filter form template
     """
     if request.method == "POST":
-        add_filter_to_data(session, request)
+        if request.form.get("mode") == "edit":
+            update_filter_in_data(session, request)
+        elif add_filter_to_data(session, request) is None:
+            return redirect(url_for("filter_add"))
 
         return redirect(
             url_for(
@@ -1583,19 +1648,29 @@ def filter_add():
             )
         )
 
-    else:
-        file_list = list_user_files(session)
-        snapshot_list = list_snapshots(session)
-        flowtable_list = list_flowtables(session)
+    filter_detail = None
+    if request.args.get("filter"):
+        ip_version, _, filter_type = request.args["filter"].partition(",")
+        if ip_version in ("ipv4", "ipv6") and filter_type:
+            filter_detail = get_filter_detail(session, ip_version, filter_type)
+        else:
+            flash("Choose a filter to edit.", "danger")
+        if filter_detail is None:
+            return redirect(url_for("filter_view"))
 
-        return render_template(
-            "filter_add_form.html",
-            file_list=file_list,
-            snapshot_list=snapshot_list,
-            flowtable_list=flowtable_list,
-            firewall_name=session["firewall_name"],
-            username=session["username"],
-        )
+    file_list = list_user_files(session)
+    snapshot_list = list_snapshots(session)
+    flowtable_list = list_flowtables(session)
+
+    return render_template(
+        "filter_add_form.html",
+        filter_detail=filter_detail,
+        file_list=file_list,
+        snapshot_list=snapshot_list,
+        flowtable_list=flowtable_list,
+        firewall_name=session["firewall_name"],
+        username=session["username"],
+    )
 
 
 @app.route("/filter_rule_add", methods=["GET", "POST"])
@@ -2570,7 +2645,8 @@ def select_firewall_config():
     handles reading/writing snapshot data as needed.
 
     Returns:
-        Response: Redirects to either snapshot diff view or config display
+        Response: Redirects to the snapshot diff chooser, the Snapshots page
+                  (after creating or deleting a snapshot) or config display
     """
     # If choosing Snapshot Diff
     if request.form["file"] == "Snapshot Diff":
@@ -2642,6 +2718,10 @@ def select_firewall_config():
     # A new snapshot goes straight to the Snapshots page so it can be tagged.
     if snapshot == "create":
         return _snapshot_created(created_snapshot)
+    # After deleting one, back to the Snapshots page to see what is left.
+    if snapshot == "delete":
+        flash(f"Deleted snapshot {snapshot_name}.", "success")
+        return redirect(url_for("snapshot_manage"))
 
     return _after_selecting()
 

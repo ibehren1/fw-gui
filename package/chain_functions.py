@@ -15,7 +15,9 @@
     - logging: For logging functionality
 """
 
+import copy
 import logging
+import re
 
 from flask import flash
 
@@ -116,10 +118,16 @@ def add_rule_to_data(session, request):
             return
     if request.form["dest_address_type"] == "domain_group":
         rule_dict["dest_address_type"] = "domain_group"
-        rule_dict["dest_address"] = request.form["dest_domain_group"].split(",")[1]
+        rule_dict["dest_address"] = _picked_group(request.form, "dest_domain_group")
+        if not rule_dict["dest_address"]:
+            flash_no_group_selected()
+            return
     if request.form["dest_address_type"] == "mac_group":
         rule_dict["dest_address_type"] = "mac_group"
-        rule_dict["dest_address"] = request.form["dest_mac_group"].split(",")[1]
+        rule_dict["dest_address"] = _picked_group(request.form, "dest_mac_group")
+        if not rule_dict["dest_address"]:
+            flash_no_group_selected()
+            return
     if request.form["dest_address_type"] == "network_group":
         rule_dict["dest_address_type"] = "network_group"
         if request.form["dest_network_group"].split(",")[0] == ip_version:
@@ -149,10 +157,16 @@ def add_rule_to_data(session, request):
             return
     if request.form["source_address_type"] == "domain_group":
         rule_dict["source_address_type"] = "domain_group"
-        rule_dict["source_address"] = request.form["source_domain_group"].split(",")[1]
+        rule_dict["source_address"] = _picked_group(request.form, "source_domain_group")
+        if not rule_dict["source_address"]:
+            flash_no_group_selected()
+            return
     if request.form["source_address_type"] == "mac_group":
         rule_dict["source_address_type"] = "mac_group"
-        rule_dict["source_address"] = request.form["source_mac_group"].split(",")[1]
+        rule_dict["source_address"] = _picked_group(request.form, "source_mac_group")
+        if not rule_dict["source_address"]:
+            flash_no_group_selected()
+            return
     if request.form["source_address_type"] == "network_group":
         rule_dict["source_address_type"] = "network_group"
         if request.form["source_network_group"].split(",")[0] == ip_version:
@@ -201,9 +215,34 @@ def add_rule_to_data(session, request):
     return
 
 
+# A new chain name: what VyOS accepts as a bareword, without the "." that
+# generate_config tolerates (a dotted key is awkward in a MongoDB document).
+# Applied to new names only (add, duplicate); existing chains keep theirs.
+_NEW_CHAIN_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+IP_VERSIONS = ("ipv4", "ipv6")
+
+
+def valid_new_chain(ip_version, name):
+    """
+    True if (ip_version, name) may be used for a new chain; otherwise flashes
+    why and returns False.
+    """
+    if ip_version not in IP_VERSIONS:
+        flash("IP version must be ipv4 or ipv6.", "danger")
+        return False
+    if not _NEW_CHAIN_NAME.match(name):
+        flash(
+            "Chain name must start with a letter or digit and contain only "
+            "letters, digits, - and _.",
+            "danger",
+        )
+        return False
+    return True
+
+
 def add_chain_to_data(session, request):
     """
-    Adds a new firewall chain to the user's data structure and saves it to file.
+    Adds a new firewall chain to the user's data structure and saves it.
 
     Args:
         session: Session object containing data_dir and firewall_name
@@ -214,56 +253,111 @@ def add_chain_to_data(session, request):
         fw_chain: Name of the firewall chain
         description: Description of the chain
         default_action: Default action for the chain
-        logging: Optional, enables logging if present
+        logging: Optional, enables default-log if present
 
-    The function:
-    1. Reads the existing user data file
-    2. Extracts chain details from the form
-    3. Creates necessary data structure if it doesn't exist
-    4. Adds the new chain with its configuration
-    5. Saves updated data back to file
-    6. Displays success message
+    A chain that already exists is left alone: its options are changed with
+    update_chain_in_data (the edit form), so a repeated add cannot silently
+    overwrite them.
 
     Returns:
-        None
+        True: The chain was added
+        False: A chain of that name already exists
+        None: The IP version or name is invalid (nothing was read or written)
     """
+    ip_version = request.form["ip_version"]
+    fw_chain = request.form["fw_chain"].strip()
+    if not valid_new_chain(ip_version, fw_chain):
+        return None
+
     # Get user's data
     user_data = read_user_data_file(f'{session["data_dir"]}/{session["firewall_name"]}')
 
-    # Set local vars from posted form data
-    ip_version = request.form["ip_version"]
-    fw_chain = request.form["fw_chain"]
-    description = request.form["description"]
-    default_action = request.form["default_action"]
-    if "logging" in request.form:
-        default_logging = True
-    else:
-        default_logging = False
+    chains = user_data.setdefault(ip_version, {}).setdefault("chains", {})
+    if fw_chain in chains:
+        flash(
+            f"Chain {ip_version}/{fw_chain} already exists. Use Edit on the chain to change its options.",
+            "warning",
+        )
+        return False
 
-    # Check and create higher level data structure if it does not exist
-    if ip_version not in user_data:
-        user_data[ip_version] = {}
-    if "chains" not in user_data[ip_version]:
-        user_data[ip_version]["chains"] = {}
-    if fw_chain not in user_data[ip_version]["chains"]:
-        user_data[ip_version]["chains"][fw_chain] = {}
-        user_data[ip_version]["chains"][fw_chain]["rule-order"] = []
-    if "default" not in user_data[ip_version]["chains"][fw_chain]:
-        user_data[ip_version]["chains"][fw_chain]["default"] = {}
-    user_data[ip_version]["chains"][fw_chain]["default"]["description"] = description
-    user_data[ip_version]["chains"][fw_chain]["default"][
-        "default_logging"
-    ] = default_logging
-    user_data[ip_version]["chains"][fw_chain]["default"][
-        "default_action"
-    ] = default_action
+    chains[fw_chain] = {"rule-order": [], "default": _chain_default_from_form(request)}
 
-    # Write user_data to file
     write_user_data_file(f'{session["data_dir"]}/{session["firewall_name"]}', user_data)
 
     flash(f"Chain {ip_version}/{fw_chain} added.", "success")
 
-    return
+    return True
+
+
+def update_chain_in_data(session, request):
+    """
+    Updates an existing chain's own options: description, default action and
+    default-log. Its rules and rule order are untouched, and so is any other
+    key under "default". The chain name and IP version cannot change here.
+
+    Args:
+        session: Session object containing data_dir and firewall_name
+        request: Request object with the same form fields as add_chain_to_data
+
+    Returns:
+        bool: True if the chain was updated, False if it does not exist
+    """
+    user_data = read_user_data_file(f'{session["data_dir"]}/{session["firewall_name"]}')
+
+    ip_version = request.form["ip_version"]
+    fw_chain = request.form["fw_chain"]
+
+    chain = _get_chain(user_data, ip_version, fw_chain)
+    if chain is None:
+        return False
+
+    chain.setdefault("default", {}).update(_chain_default_from_form(request))
+
+    write_user_data_file(f'{session["data_dir"]}/{session["firewall_name"]}', user_data)
+
+    flash(f"Chain {ip_version}/{fw_chain} updated.", "success")
+
+    return True
+
+
+def get_chain_detail(session, ip_version, fw_chain):
+    """
+    Returns a chain's own options, to prefill the chain edit form.
+
+    Args:
+        session: Session object containing data_dir and firewall_name
+        ip_version: Either "ipv4" or "ipv6"
+        fw_chain: Name of the chain
+
+    Returns:
+        dict: ip_version, chain_name, description, default_action, enable_logging,
+              rule_count
+        None: If the chain does not exist (a danger message is flashed)
+    """
+    user_data = read_user_data_file(f'{session["data_dir"]}/{session["firewall_name"]}') or {}
+
+    chain = _get_chain(user_data, ip_version, fw_chain)
+    if chain is None:
+        return None
+
+    default = chain.get("default") or {}
+    return {
+        "ip_version": ip_version,
+        "chain_name": fw_chain,
+        "description": default.get("description", ""),
+        "default_action": default.get("default_action", ""),
+        "enable_logging": bool(default.get("default_logging", False)),
+        "rule_count": len(chain.get("rule-order") or []),
+    }
+
+
+def _chain_default_from_form(request):
+    """The chain's "default" fields from the add/edit form."""
+    return {
+        "description": request.form["description"],
+        "default_logging": "logging" in request.form,
+        "default_action": request.form["default_action"],
+    }
 
 
 def chain_defaults(session):
@@ -536,6 +630,21 @@ def delete_rule_from_data(session, request):
     return
 
 
+def _picked_group(form, field):
+    """
+    Return the group name from a domain/MAC group select ("<ip_version>,<name>").
+
+    Returns "" when the field is missing or the placeholder was left selected.
+    """
+    value = form.get(field, "")
+    return value.split(",", 1)[1] if "," in value else ""
+
+
+def flash_no_group_selected():
+    """Flash a danger-level message when a group type is chosen without a group."""
+    flash("Select a group for the chosen group type.", "danger")
+
+
 def flash_ip_version_mismatch():
     """
     Displays an error message when there is a mismatch between IP versions.
@@ -806,3 +915,101 @@ def _get_chain(user_data, ip_version, fw_chain):
         return None
 
     return chain
+
+
+def chain_jump_references(user_data, ip_version, fw_chain):
+    """
+    The filter rules that jump to a chain: ["<hook> rule <n>", ...].
+
+    Filter rules store their target as "fw_chain" and can only jump within
+    their own IP version, so only that version's filters are searched.
+    """
+    refs = []
+    filters = ((user_data or {}).get(ip_version) or {}).get("filters") or {}
+    for hook, fw_filter in filters.items():
+        if not isinstance(fw_filter, dict):
+            continue
+        for number, rule in (fw_filter.get("rules") or {}).items():
+            if isinstance(rule, dict) and rule.get("fw_chain") == fw_chain:
+                refs.append(f"{hook} rule {number}")
+    return sorted(refs)
+
+
+def delete_chain_from_data(session, request):
+    """
+    Deletes a whole chain (options and rules).
+
+    Refused while any filter rule jumps to it: VyOS rejects a jump-target
+    that does not exist, so the next push would fail. A mention in extra
+    items does not block the delete but is warned about.
+
+    Form data expected:
+        chain: "<ip_version>,<chain name>"
+
+    Returns:
+        bool: True if the chain was deleted
+    """
+    user_data = read_user_data_file(f'{session["data_dir"]}/{session["firewall_name"]}')
+
+    ip_version, _, fw_chain = request.form["chain"].partition(",")
+    if _get_chain(user_data, ip_version, fw_chain) is None:
+        return False
+
+    refs = chain_jump_references(user_data, ip_version, fw_chain)
+    if refs:
+        flash(
+            f"Chain {ip_version}/{fw_chain} not deleted: {ip_version} filter "
+            f"{', '.join(refs)} jump to it. Change or delete those rules first.",
+            "danger",
+        )
+        return False
+
+    del user_data[ip_version]["chains"][fw_chain]
+
+    write_user_data_file(f'{session["data_dir"]}/{session["firewall_name"]}', user_data)
+
+    flash(f"Chain {ip_version}/{fw_chain} deleted.", "success")
+    extra = "\n".join(i for i in (user_data.get("extra-items") or []) if isinstance(i, str))
+    if re.search(rf"(?<![\w-]){re.escape(fw_chain)}(?![\w-])", extra):
+        flash(
+            f"Extra items still mention {fw_chain}; check them before pushing.",
+            "warning",
+        )
+
+    return True
+
+
+def duplicate_chain_in_data(session, request):
+    """
+    Copies a chain, its options and every rule, under a new name in the same
+    IP version. Group references stay valid because groups are per version.
+
+    Form data expected:
+        chain: "<ip_version>,<source chain name>"
+        new_name: Name for the copy
+
+    Returns:
+        str: The new chain's name on success
+        None: If the source is missing, or the new name is invalid or taken
+    """
+    user_data = read_user_data_file(f'{session["data_dir"]}/{session["firewall_name"]}')
+
+    ip_version, _, fw_chain = request.form["chain"].partition(",")
+    new_name = request.form.get("new_name", "").strip()
+
+    source = _get_chain(user_data, ip_version, fw_chain)
+    if source is None:
+        return None
+    if not valid_new_chain(ip_version, new_name):
+        return None
+    if new_name in user_data[ip_version]["chains"]:
+        flash(f"Chain {ip_version}/{new_name} already exists.", "danger")
+        return None
+
+    user_data[ip_version]["chains"][new_name] = copy.deepcopy(source)
+
+    write_user_data_file(f'{session["data_dir"]}/{session["firewall_name"]}', user_data)
+
+    flash(f"Chain {ip_version}/{fw_chain} duplicated as {ip_version}/{new_name}.", "success")
+
+    return new_name

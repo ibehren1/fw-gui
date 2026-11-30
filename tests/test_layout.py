@@ -180,6 +180,94 @@ def test_filter_rule_edit_preselects_offload_flowtable(auth_client):
     assert '<option value="FT_WAN" >' in body
 
 
+def test_filter_rule_edit_preselects_jump_chain(auth_client):
+    # Regression: a stored rule's fw_chain is the bare chain name, but the
+    # options are "ipv4,NAME", so editing always fell back to the first chain.
+    chains = [("ipv4", "WAN_IN"), ("ipv4", "LAN_IN"), ("ipv6", "LAN_IN")]
+    with patch("app.list_interfaces", return_value=[{"name": "eth0", "description": ""}]), \
+            patch("app.list_flowtables", return_value=[]), \
+            patch("app.assemble_list_of_filters", return_value=[("ipv4", "forward")]), \
+            patch("app.assemble_list_of_chains", return_value=chains), \
+            patch("app.list_user_files", return_value=[]), patch("app.list_snapshots", return_value=[]):
+        resp = auth_client.post("/filter_rule_add", data={
+            "type": "edit", "filter": "ipv4,forward", "name": "20", "description": "",
+            "action": "jump", "direction": "inbound-interface", "ip_version": "ipv4",
+            "target": "LAN_IN", "interface": "eth0",
+        })
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert "<option value='ipv4,LAN_IN' selected>" in body
+    assert "<option value='ipv4,WAN_IN' >" in body
+    assert "<option value='ipv6,LAN_IN' >" in body
+
+
+def test_flowtable_edit_prechecks_member_interfaces(auth_client):
+    # Regression: the view posts members as interface_<name>, but the form
+    # only looked at "interfaces", so editing unchecked every interface.
+    import re
+    interfaces = [{"name": "eth0", "description": ""}, {"name": "eth1", "description": ""}]
+    with patch("app.list_interfaces", return_value=interfaces), \
+            patch("app.list_user_files", return_value=[]), patch("app.list_snapshots", return_value=[]):
+        resp = auth_client.post("/flowtable_add", data={
+            "type": "edit", "flowtable_name": "FT", "flowtable_desc": "",
+            "interface_eth0": "checked",
+        })
+    assert resp.status_code == 200
+    boxes = dict(re.findall(r'name="interface_(\w+)" value="\w+"\s*([^>]*)>', resp.get_data(as_text=True)))
+    assert boxes["eth0"].strip() == "checked"
+    assert boxes["eth1"].strip() == ""
+
+
+def test_chain_rule_edit_preselects_domain_and_mac_groups(auth_client):
+    # Regression: the form had no domain/MAC group choice, so editing an
+    # imported rule using one showed no address type and no group.
+    groups = [
+        {"ip_version": "ipv4", "group_name": "BAD", "group_type": "domain-group", "group_desc": "", "group_value": []},
+        {"ip_version": "ipv6", "group_name": "BAD", "group_type": "domain-group", "group_desc": "", "group_value": []},
+        {"ip_version": "ipv4", "group_name": "OK", "group_type": "domain-group", "group_desc": "", "group_value": []},
+        {"ip_version": "ipv4", "group_name": "PCS", "group_type": "mac-group", "group_desc": "", "group_value": []},
+    ]
+    with patch("app.assemble_list_of_chains", return_value=[("ipv4", "WAN_IN")]), \
+            patch("app.assemble_detail_list_of_groups", return_value=groups), \
+            patch("app.list_user_files", return_value=[]), patch("app.list_snapshots", return_value=[]):
+        resp = auth_client.post("/chain_rule_add", data={
+            "type": "edit", "chain": "ipv4,WAN_IN", "name": "10", "description": "",
+            "action": "drop", "ip_version": "ipv4",
+            "source_address_type": "mac_group", "source_address": "PCS",
+            "dest_address_type": "domain_group", "dest_address": "BAD",
+        })
+    assert resp.status_code == 200
+    body = " ".join(resp.get_data(as_text=True).split())
+    assert 'name="source_address_type" value="mac_group" checked>' in body
+    assert 'name="dest_address_type" value="domain_group" checked>' in body
+    assert 'name="source_address_type" value="address" >' in body
+    assert '<option value="ipv4,PCS" selected>' in body
+    assert '<option value="ipv4,BAD" selected>' in body
+    assert '<option value="ipv4,OK" >' in body
+    # A legacy copy of the same domain group under ipv6 lists once.
+    assert 'value="ipv6,BAD"' not in body
+
+
+def test_chain_rule_edit_lists_shared_port_group_once(auth_client):
+    # A port group with a legacy copy under both families was listed twice,
+    # both options marked selected on edit.
+    groups = [
+        {"ip_version": "ipv4", "group_name": "WEB", "group_type": "port-group", "group_desc": "", "group_value": []},
+        {"ip_version": "ipv6", "group_name": "WEB", "group_type": "port-group", "group_desc": "", "group_value": []},
+    ]
+    with patch("app.assemble_list_of_chains", return_value=[("ipv4", "WAN_IN")]), \
+            patch("app.assemble_detail_list_of_groups", return_value=groups), \
+            patch("app.list_user_files", return_value=[]), patch("app.list_snapshots", return_value=[]):
+        resp = auth_client.post("/chain_rule_add", data={
+            "type": "edit", "chain": "ipv4,WAN_IN", "name": "10", "description": "",
+            "action": "accept", "ip_version": "ipv4", "dest_port": "WEB",
+            "source_address_type": "address", "dest_address_type": "address",
+        })
+    body = " ".join(resp.get_data(as_text=True).split())
+    assert body.count('<option value="ipv4,WEB" selected>') == 1  # destination only
+    assert 'value="ipv6,WEB"' not in body
+
+
 def test_interfaces_grouped_by_type_in_order(auth_client):
     interfaces = [
         {"name": "wg0", "description": ""},

@@ -1,16 +1,23 @@
 {% extends "basic_page.html" %}
 {% block body %}
+{%- set editing = filter_detail is not none -%}
+{%- set current_action = filter_detail.default_action if editing and filter_detail.default_action else 'accept' -%}
 <div class="filter-form">
-    <h2 class="section-title">Add Filter</h2>
-    
+    <h2 class="section-title">{{ "Edit Filter" if editing else "Add Filter" }}</h2>
+
     <p class="section-description">
+        {% if editing %}
+        Change this filter's description, default action and logging. Its rules are not affected.
+        The IP version and filter type cannot be changed here.
+        {% else %}
         Filters are tables of rules pointing to other chains of rules based on interface and traffic direction.
         Filters exist primarily just to jump to a chain of interface and direction specific rules.
+        {% endif %}
         <a href="https://docs.vyos.io/en/sagitta/configuration/firewall/index.html" target="_blank" class="docs_link">
             Documentation ↗
         </a>
     </p>
-    
+
     {% with flashed_messages = get_flashed_messages(with_categories=true) %}
     {% if flashed_messages %}
     <div class="flash-messages">
@@ -22,25 +29,36 @@
     </div>
     {% endif %}
     {% endwith %}
-    
+
     <form action="/filter_add" method="post" class="form-content">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="mode" value="{{ 'edit' if editing else 'add' }}">
         <div class="form-section">
             <h3 class="subsection-title">Basic Information</h3>
-            
+
             <div class="form-group">
                 <label for="description" class="form-label">Description</label>
-                <input type="text" id="description" name="description" class="form-input" 
+                <input type="text" id="description" name="description" class="form-input"
+                       value="{{ filter_detail.description if editing and filter_detail.description else '' }}"
                        placeholder="Brief description of the filter">
             </div>
         </div>
-        
+
         <div class="form-section">
             <h3 class="subsection-title">Configuration</h3>
-            
+
             <div class="form-grid">
                 <div class="form-group">
                     <label class="form-label">IP Version</label>
+                    {% if editing %}
+                    <input type="hidden" name="ip_version" value="{{ filter_detail.ip_version }}">
+                    <div class="radio-group">
+                        <label class="radio-item">
+                            <input type="radio" checked disabled>
+                            <span>{{ "IPv4" if filter_detail.ip_version == "ipv4" else "IPv6" }}</span>
+                        </label>
+                    </div>
+                    {% else %}
                     <div class="radio-group">
                         <label class="radio-item">
                             <input type="radio" name="ip_version" value="ipv4" checked>
@@ -51,10 +69,20 @@
                             <span>IPv6</span>
                         </label>
                     </div>
+                    {% endif %}
                 </div>
-                
+
                 <div class="form-group">
                     <label class="form-label">Filter Type</label>
+                    {% if editing %}
+                    <input type="hidden" name="type" value="{{ filter_detail.type }}">
+                    <div class="radio-group">
+                        <label class="radio-item">
+                            <input type="radio" checked disabled>
+                            <span>{{ filter_detail.type|capitalize }}</span>
+                        </label>
+                    </div>
+                    {% else %}
                     <div class="radio-group">
                         <label class="radio-item">
                             <input type="radio" name="type" value="input" checked>
@@ -69,34 +97,40 @@
                             <span>Output</span>
                         </label>
                     </div>
+                    {% endif %}
                 </div>
-                
+
                 <div class="form-group">
                     <label class="form-label">Default Action</label>
                     <div class="radio-group">
+                        {% set actions = ['accept', 'drop'] %}
+                        {% if current_action not in actions %}{% set actions = actions + [current_action] %}{% endif %}
+                        {% for action in actions %}
                         <label class="radio-item">
-                            <input type="radio" name="default_action" value="accept" checked>
-                            <span>Accept</span>
+                            <input type="radio" name="default_action" value="{{ action }}"
+                                   {% if action == current_action %}checked{% endif %}>
+                            <span>{{ action|capitalize }}</span>
                         </label>
-                        <label class="radio-item">
-                            <input type="radio" name="default_action" value="drop">
-                            <span>Drop</span>
-                        </label>
+                        {% endfor %}
                     </div>
                 </div>
-                
+
                 <div class="form-group">
                     <label class="form-label">Logging</label>
                     <label class="checkbox-item">
-                        <input type="checkbox" id="logging" name="logging" value="True">
+                        <input type="checkbox" id="logging" name="logging" value="True"
+                               {% if editing and filter_detail.log %}checked{% endif %}>
                         <span class="checkbox-label">Enable logging</span>
                     </label>
                 </div>
             </div>
         </div>
-        
+
         <div class="form-actions">
-            <button type="submit" class="btn btn-primary">Add Filter</button>
+            <button type="submit" class="btn btn-primary">{{ "Save Filter" if editing else "Add Filter" }}</button>
+            {% if editing %}
+            <a href="{{ url_for('filter_view', _anchor=filter_detail.ip_version ~ filter_detail.type) }}" class="btn btn-secondary">Cancel</a>
+            {% endif %}
         </div>
     </form>
 </div>

@@ -51,10 +51,12 @@
                     <label class="form-label">Interfaces</label>
                     {% if interface_list %}
                     <div class="checkbox-grid">
+                        {#- Editing posts each member interface as interface_<name>, the same
+                            field this checkbox submits; "interfaces" covers a list. -#}
                         {% for item in interface_list|sort(attribute='name') %}
                         <label class="checkbox-item">
                             <input type="checkbox" name="interface_{{ item.name }}" value="{{ item.name }}" 
-                                   {% if flowtable_detail.interfaces and item.name in flowtable_detail.interfaces %}checked{% endif %}>
+                                   {% if ('interface_' ~ item.name) in flowtable_detail or (flowtable_detail.interfaces and item.name in flowtable_detail.interfaces) %}checked{% endif %}>
                             <span class="checkbox-label"><span class="mono">{{ item.name }}</span></span>
                             {% if item.type in INTERFACE_TYPES %}{{ ui.iftype(item) }}{% endif %}
                         </label>
