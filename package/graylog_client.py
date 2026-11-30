@@ -31,6 +31,15 @@ TIMEOUT = (5, 20)  # connect, read (seconds)
 COUNT_BATCH = 50  # search types per search/sync request
 TLS_MODES = ("verify", "insecure", "ca")
 
+# Messages that look like a VyOS firewall log line: a kernel line with an
+# "[ipv4-NAM-...", "[ipv6-INP-..." etc. prefix (matched as phrases, since
+# Graylog's analyzer splits on "-").
+FIREWALL_LINE_QUERY = "message:kernel AND (" + " OR ".join(
+    f'message:"{family} {hook}"'
+    for family in ("ipv4", "ipv6")
+    for hook in ("NAM", "INP", "FWD", "OUT")
+) + ")"
+
 
 class GraylogError(Exception):
     """A Graylog call failed; ``str(error)`` is safe to show the user."""
@@ -193,6 +202,28 @@ class GraylogClient:
             search_types = self._sync(base_query, range_seconds, types)
             for i, key in enumerate(batch):
                 result[key] = _pivot_count(search_types.get(f"c{i}"))
+        return result
+
+    def sources(self, range_seconds=86400, limit=20):
+        """
+        Syslog sources that sent VyOS firewall log lines in the window,
+        busiest first: ``[(source, count), ...]``. ``source`` is a core
+        Graylog field, so this needs no extractor.
+        """
+        search_types = self._sync(FIREWALL_LINE_QUERY, range_seconds, [{
+            "id": "s",
+            "type": "pivot",
+            "row_groups": [{"type": "values", "fields": ["source"], "limit": int(limit)}],
+            "series": [{"type": "count", "id": "count()"}],
+            "rollup": True,
+        }])
+        result = []
+        for row in (search_types.get("s") or {}).get("rows") or []:
+            key = row.get("key") or []
+            if len(key) != 1:
+                continue  # the rollup (grand total) row
+            result.append((str(key[0]), _pivot_count({"rows": [row]})))
+        result.sort(key=lambda item: -item[1])
         return result
 
     def _sync(self, base_query, range_seconds, search_types):

@@ -206,3 +206,18 @@ class TestMessages:
     def test_empty(self):
         session = FakeSession(FakeResponse(data=sync_result({"m": {"messages": []}})))
         assert client(session).messages("x", 60, 10) == ([], 0)
+
+
+class TestSources:
+    def test_sources_busiest_first_without_rollup(self):
+        rows = [
+            {"key": ["fw-b"], "values": [{"key": ["count()"], "value": 5}]},
+            {"key": ["fw-a"], "values": [{"key": ["count()"], "value": 50}]},
+            {"key": [], "values": [{"key": ["count()"], "value": 55}]},
+        ]
+        session = FakeSession(FakeResponse(data=sync_result({"s": {"rows": rows}})))
+        assert client(session).sources() == [("fw-a", 50), ("fw-b", 5)]
+        body = session.calls[0][2]["json"]["queries"][0]
+        assert body["search_types"][0]["row_groups"][0]["fields"] == ["source"]
+        assert "message:kernel" in body["query"]["query_string"]
+        assert body["timerange"]["range"] == 86400
