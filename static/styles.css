@@ -1515,6 +1515,15 @@ legend { padding: 0 6px; margin-left: -6px; }
 .zm .v-blocked b { color: var(--danger); }
 .zm .v-unknown b { color: var(--warn); }
 
+/* Visualize log hits overlay (Graylog): hit labels and zone cell lines. */
+.viz text.hits { fill: var(--accent); font-weight: 600; }
+.viz text.hits.zero { fill: var(--muted); font-weight: 400; }
+.viz-hits { height: 26px; width: auto; margin-left: 4px; }
+.zm td .obs { margin-top: 4px; font-size: 0.82em; font-family: var(--mono); color: var(--text); }
+.zm td .obs.muted { color: var(--muted); }
+.zm td .obs.obs-warn { color: var(--warn); font-weight: 600; }
+.viz-panel td.hits-cell { text-align: right; white-space: nowrap; font-family: var(--mono); font-size: 0.9em; }
+
 /* Logs page (templates/logs.html): filter bar and the log line table. */
 .logs-filter-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 12px; }
 .logs-filter-row .field { display: flex; flex-direction: column; gap: 4px; min-width: 140px; }

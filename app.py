@@ -1956,6 +1956,8 @@ def visualize():
     return render_template(
         "visualize.html",
         model=visualize_model(session),
+        graylog_on=session_graylog_configured(session),
+        hit_ranges=RANGES,
         file_list=list_user_files(session),
         snapshot_list=list_snapshots(session),
         firewall_name=session["firewall_name"],

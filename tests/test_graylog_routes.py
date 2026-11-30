@@ -223,3 +223,15 @@ def test_visualize_hits_json_errors(auth_client, store):
     with patch("app.client_for", return_value=FakeClient(error="Could not connect to Graylog.")):
         resp = auth_client.get("/visualize/hits.json")
     assert resp.status_code == 502 and resp.get_json() == {"error": "Could not connect to Graylog."}
+
+
+def test_visualize_log_hits_control_only_when_configured(auth_client, store):
+    for configured in (False, True):
+        data = config(source="fw") if configured else config()
+        store(data)
+        with patch("package.visualize_functions.read_user_data_file", return_value=data):
+            body = _get(auth_client, "/visualize").get_data(as_text=True)
+        assert ('id="viz-hits"' in body) is configured
+        assert ('data-url-hits="/visualize/hits.json"' in body) is configured
+        if configured:
+            assert '<option value="">Off</option>' in body and '<option value="7d">7 days</option>' in body
