@@ -77,6 +77,7 @@ from package.chain_functions import (
     chain_next_rule_numbers,
     delete_chain_from_data,
     delete_rule_from_data,
+    duplicate_chain_in_data,
     get_chain_detail,
     move_chain_rule_in_data,
     reorder_chain_rule_in_data,
@@ -1421,6 +1422,46 @@ def chain_delete():
     if delete_chain_from_data(session, request):
         return redirect(url_for("chain_view", _anchor=ip_version))
     return redirect(url_for("chain_view", _anchor=ip_version + fw_chain))
+
+
+@app.route("/chain_duplicate", methods=["GET", "POST"])
+@login_required
+@requires_firewall
+def chain_duplicate():
+    """
+    Copy a chain under a new name in the same IP version.
+
+    GET ?fw_chain=<ip_version>,<name> shows the form asking for the new name.
+    POST copies the chain's options and rules; on success it redirects to the
+    copy, otherwise back to the form with the reason flashed.
+
+    Returns:
+        Response: Redirect, or the rendered duplicate form
+    """
+    if request.method == "POST":
+        ip_version, _, fw_chain = request.form["chain"].partition(",")
+        new_name = duplicate_chain_in_data(session, request)
+        if new_name:
+            return redirect(url_for("chain_view", _anchor=ip_version + new_name))
+        return redirect(url_for("chain_duplicate", fw_chain=request.form["chain"]))
+
+    ip_version, _, fw_chain = request.args.get("fw_chain", "").partition(",")
+    chain_detail = None
+    if ip_version in ("ipv4", "ipv6") and fw_chain:
+        chain_detail = get_chain_detail(session, ip_version, fw_chain)
+    else:
+        flash("Choose a chain to duplicate.", "danger")
+    if chain_detail is None:
+        return redirect(url_for("chain_view"))
+
+    return render_template(
+        "chain_duplicate_form.html",
+        chain_detail=chain_detail,
+        file_list=list_user_files(session),
+        snapshot_list=list_snapshots(session),
+        firewall_name=session["firewall_name"],
+        username=session["username"],
+    )
 
 
 @app.route("/chain_rule_delete", methods=["POST"])

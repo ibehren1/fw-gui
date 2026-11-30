@@ -1,0 +1,47 @@
+{% extends "basic_page.html" %}
+{% block body %}
+<div class="chain-form">
+    <div class="form-header">
+        <h2 class="section-title">Duplicate Chain</h2>
+        <p class="section-description">
+            Copy {{ "IPv4" if chain_detail.ip_version == "ipv4" else "IPv6" }} chain
+            <span class="mono">{{ chain_detail.chain_name }}</span>, with its default action, logging,
+            description and all {{ chain_detail.rule_count }} rule{{ "" if chain_detail.rule_count == 1 else "s" }},
+            to a new chain in the same IP version. Nothing jumps to the copy until you add a filter rule for it.
+        </p>
+    </div>
+
+    {% with flashed_messages = get_flashed_messages(with_categories=true) %}
+    {% if flashed_messages %}
+    <div class="flash-messages">
+        {% for category, flash_message in flashed_messages %}
+        <div class="alert alert-{{ category }}">
+            {{flash_message}}
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+    {% endwith %}
+
+    <form action="/chain_duplicate" method="post" class="form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="chain" value="{{ chain_detail.ip_version }},{{ chain_detail.chain_name }}">
+
+        <div class="form-section">
+            <div class="form-group">
+                <label for="new_name" class="form-label">New Chain Name</label>
+                <input type="text" name="new_name" id="new_name" class="form-input"
+                       value="{{ chain_detail.chain_name }}_copy"
+                       pattern="[A-Za-z0-9][A-Za-z0-9_\-]*" required autofocus>
+                <small class="form-help">Letters, digits, - and _; must not already be a chain name</small>
+            </div>
+        </div>
+
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Duplicate Chain</button>
+            <a href="{{ url_for('chain_view', _anchor=chain_detail.ip_version ~ chain_detail.chain_name) }}" class="btn btn-secondary">Cancel</a>
+        </div>
+    </form>
+</div>
+
+{% endblock body %}

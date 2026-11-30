@@ -301,7 +301,8 @@ def get_chain_detail(session, ip_version, fw_chain):
         fw_chain: Name of the chain
 
     Returns:
-        dict: ip_version, chain_name, description, default_action, enable_logging
+        dict: ip_version, chain_name, description, default_action, enable_logging,
+              rule_count
         None: If the chain does not exist (a danger message is flashed)
     """
     user_data = read_user_data_file(f'{session["data_dir"]}/{session["firewall_name"]}') or {}
@@ -317,6 +318,7 @@ def get_chain_detail(session, ip_version, fw_chain):
         "description": default.get("description", ""),
         "default_action": default.get("default_action", ""),
         "enable_logging": bool(default.get("default_logging", False)),
+        "rule_count": len(chain.get("rule-order") or []),
     }
 
 
@@ -946,3 +948,49 @@ def delete_chain_from_data(session, request):
         )
 
     return True
+
+
+# A new chain name: what VyOS accepts as a bareword, without the "." that
+# generate_config tolerates (a dotted key is awkward in a MongoDB document).
+_NEW_CHAIN_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+
+
+def duplicate_chain_in_data(session, request):
+    """
+    Copies a chain, its options and every rule, under a new name in the same
+    IP version. Group references stay valid because groups are per version.
+
+    Form data expected:
+        chain: "<ip_version>,<source chain name>"
+        new_name: Name for the copy
+
+    Returns:
+        str: The new chain's name on success
+        None: If the source is missing, or the new name is invalid or taken
+    """
+    user_data = read_user_data_file(f'{session["data_dir"]}/{session["firewall_name"]}')
+
+    ip_version, _, fw_chain = request.form["chain"].partition(",")
+    new_name = request.form.get("new_name", "").strip()
+
+    source = _get_chain(user_data, ip_version, fw_chain)
+    if source is None:
+        return None
+    if not _NEW_CHAIN_NAME.match(new_name):
+        flash(
+            "Chain name must start with a letter or digit and contain only "
+            "letters, digits, - and _.",
+            "danger",
+        )
+        return None
+    if new_name in user_data[ip_version]["chains"]:
+        flash(f"Chain {ip_version}/{new_name} already exists.", "danger")
+        return None
+
+    user_data[ip_version]["chains"][new_name] = copy.deepcopy(source)
+
+    write_user_data_file(f'{session["data_dir"]}/{session["firewall_name"]}', user_data)
+
+    flash(f"Chain {ip_version}/{fw_chain} duplicated as {ip_version}/{new_name}.", "success")
+
+    return new_name

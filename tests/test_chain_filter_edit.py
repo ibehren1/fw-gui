@@ -1,12 +1,13 @@
 """
 Tests for managing chains and filters themselves, as opposed to their rules:
 editing their own options (description, default action, default logging),
-and deleting chains.
+and deleting and duplicating chains.
 
 Covers: the chain add form's logging checkbox reaching add_chain_to_data,
         chain edit (get_chain_detail, update_chain_in_data, the Edit link),
         filter edit (get_filter_detail, update_filter_in_data, the Edit link),
-        chain delete (delete_chain_from_data, chain_jump_references)
+        chain delete (delete_chain_from_data, chain_jump_references),
+        chain duplicate (duplicate_chain_in_data)
 """
 
 from unittest.mock import patch
@@ -303,3 +304,50 @@ def test_chain_delete_unknown_chain_changes_nothing(auth_client, store, chain):
     before = {k: dict(v) for k, v in store.data["ipv4"]["chains"].items()}
     auth_client.post("/chain_delete", data={"chain": chain})
     assert store.data["ipv4"]["chains"] == before
+
+
+# ---------------------------------------------------------------------------
+# Chain duplicate
+# ---------------------------------------------------------------------------
+
+
+def test_chain_view_links_to_duplicate(auth_client, store):
+    body = auth_client.get("/chain_view").get_data(as_text=True)
+    assert ("/chain_duplicate?fw_chain=ipv4,WAN_LOCAL" in body
+            or "/chain_duplicate?fw_chain=ipv4%2CWAN_LOCAL" in body)
+
+
+def test_chain_duplicate_form(auth_client, store):
+    body = auth_client.get("/chain_duplicate?fw_chain=ipv4,WAN_LOCAL").get_data(as_text=True)
+    assert 'name="chain" value="ipv4,WAN_LOCAL"' in body
+    assert 'value="WAN_LOCAL_copy"' in body
+    assert "all 1 rule," in body
+
+
+@pytest.mark.parametrize("arg", ["ipv4,NOPE", "ipv5,WAN_LOCAL", ""])
+def test_chain_duplicate_form_unknown_chain_redirects(auth_client, store, arg):
+    resp = auth_client.get(f"/chain_duplicate?fw_chain={arg}")
+    assert resp.status_code == 302
+    assert resp.headers["Location"].endswith("/chain_view")
+
+
+def test_chain_duplicate_copies_options_and_rules(auth_client, store):
+    resp = auth_client.post("/chain_duplicate",
+                            data={"chain": "ipv4,WAN_LOCAL", "new_name": "LAN_LOCAL"})
+    assert resp.headers["Location"].endswith("/chain_view#ipv4LAN_LOCAL")
+    chains = store.data["ipv4"]["chains"]
+    assert chains["LAN_LOCAL"] == chains["WAN_LOCAL"]
+    # A deep copy: editing the copy leaves the source alone.
+    chains["LAN_LOCAL"]["10"]["description"] = "changed"
+    chains["LAN_LOCAL"]["rule-order"].append("20")
+    assert chains["WAN_LOCAL"]["10"]["description"] == "SSH"
+    assert chains["WAN_LOCAL"]["rule-order"] == ["10"]
+
+
+@pytest.mark.parametrize("new_name", ["WAN_LOCAL", "", "bad name", "a.b", "-x", "x;y"])
+def test_chain_duplicate_rejects_bad_or_taken_name(auth_client, store, new_name):
+    before = set(store.data["ipv4"]["chains"])
+    resp = auth_client.post("/chain_duplicate",
+                            data={"chain": "ipv4,WAN_LOCAL", "new_name": new_name})
+    assert "/chain_duplicate?fw_chain=ipv4" in resp.headers["Location"]
+    assert set(store.data["ipv4"]["chains"]) == before
