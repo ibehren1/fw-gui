@@ -6,6 +6,8 @@ from pathlib import Path
 import pytest
 
 from package.graylog_logs import (
+    parse_params,
+    run_query,
     build_view,
     config_elements,
     log_prefix,
@@ -219,3 +221,93 @@ class TestBuildView:
         assert view["rows"] and all(r["src"] == "2001:db8:99:1::2" for r in view["rows"])
         view = build_view(elements, {}, messages, port="49153")
         assert [r["dport"] for r in view["rows"]] == ["49153"]
+
+
+class FakeClient:
+    """Records queries; answers counts and messages from fixtures."""
+
+    def __init__(self, messages, counts=None):
+        self._messages = messages
+        self._counts = counts or {}
+        self.count_calls = []
+        self.message_calls = []
+
+    def counts(self, base, queries, seconds):
+        self.count_calls.append((base, queries, seconds))
+        return {k: self._counts.get(k, 0) for k in queries}
+
+    def messages(self, query, seconds, cap):
+        self.message_calls.append((query, seconds, cap))
+        return self._messages[:cap], len(self._messages)
+
+
+class TestParams:
+    def test_defaults(self, user_data):
+        params, errors = parse_params({}, config_elements(user_data))
+        assert params == {"range": "1h", "actions": "deny", "element": "",
+                          "src": "", "dst": "", "port": ""}
+        assert errors == []
+
+    def test_bad_values_dropped(self, user_data):
+        params, errors = parse_params(
+            {"range": "1y", "actions": "x", "element": "ipv4:chain:nope:1",
+             "src": "10.0.0.1 OR x", "dst": "2001:0db8::1", "port": "99999"},
+            config_elements(user_data),
+        )
+        assert params["range"] == "1h" and params["actions"] == "deny"
+        assert params["element"] == "" and params["src"] == "" and params["port"] == ""
+        assert params["dst"] == "2001:db8::1"
+        assert len(errors) == 4
+
+
+class TestRunQuery:
+    def test_queries_and_view(self, user_data, messages):
+        client = FakeClient(messages, {"ipv4-NAM-corp_desktop_ou-default-D": 7})
+        params, _ = parse_params({"range": "24h"}, config_elements(user_data))
+        view = run_query(client, user_data, "vyos-lab", params)
+        base, queries, seconds = client.count_calls[0]
+        assert base == 'source:"vyos-lab"' and seconds == 86400
+        # deny filter: drop/reject elements only, by prefix
+        assert "ipv4-NAM-corp_desktop_ou-default-D" in queries
+        assert "ipv4-NAM-data_center_local-200-A" not in queries
+        assert queries["ipv6-NAM-wan_in-20-D"] == 'message:"ipv6-NAM-wan_in-20-D"'
+        sample_query = client.message_calls[0][0]
+        assert sample_query.startswith('source:"vyos-lab" AND (message:"')
+        unknown_query = client.message_calls[1][0]
+        assert "message:kernel" in unknown_query and "AND NOT (" in unknown_query
+        assert view["summary"][0]["hits"] == 7
+        assert view["sample_total"] == len(messages) and not view["capped"]
+        assert dict(view["unknown"])["ipv4-NAM-mgmt_local-default-D"] == 1
+
+    def test_address_and_port_filters_in_graylog_query(self, user_data, messages):
+        client = FakeClient(messages)
+        params, _ = parse_params({"src": "2001:db8::1", "port": "22"}, config_elements(user_data))
+        run_query(client, user_data, "fw", params)
+        base = client.count_calls[0][0]
+        assert 'message:"SRC=2001:0db8:0000:0000:0000:0000:0000:0001"' in base
+        assert '(message:"SPT=22" OR message:"DPT=22")' in base
+
+    def test_one_element_skips_unknown(self, user_data, messages):
+        client = FakeClient(messages)
+        params, _ = parse_params({"element": "ipv6:chain:wan_in:20"}, config_elements(user_data))
+        view = run_query(client, user_data, "fw", params)
+        assert list(client.count_calls[0][1]) == ["ipv6-NAM-wan_in-20-D"]
+        assert len(client.message_calls) == 1
+        assert view["unknown"] == []
+        assert {r["prefix"] for r in view["rows"]} == {"ipv6-NAM-wan_in-20-D"}
+
+    def test_nothing_logged(self, messages):
+        client = FakeClient(messages)
+        data = {"ipv4": {"chains": {"c": chain(default_logging=False)}}}
+        params, _ = parse_params({}, config_elements(data))
+        view = run_query(client, data, "fw", params)
+        assert client.count_calls == []
+        assert view["summary"] == [] and view["logged_total"] == 0
+        # every firewall line from the device is unexplained by the config
+        assert "AND NOT" not in client.message_calls[0][0]
+
+    def test_capped(self, user_data, messages):
+        client = FakeClient(messages)
+        params, _ = parse_params({"actions": "all"}, config_elements(user_data))
+        view = run_query(client, user_data, "fw", params, cap=2)
+        assert view["capped"]

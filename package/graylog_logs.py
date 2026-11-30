@@ -36,6 +36,8 @@ import ipaddress
 import re
 from collections import Counter
 
+from package.graylog_client import FIREWALL_LINE_QUERY
+
 # nft_default_rule cuts "{hook}-{name}" to this many characters.
 DEFAULT_NAME_LIMIT = 19
 
@@ -285,3 +287,143 @@ def build_view(elements, counts, messages, src=None, dst=None, port=None, top=10
             "ports": ports.most_common(top),
         },
     }
+
+
+# Time windows offered on the Logs page: key -> (label, seconds).
+RANGES = {
+    "15m": ("15 minutes", 900),
+    "1h": ("1 hour", 3600),
+    "4h": ("4 hours", 14400),
+    "24h": ("24 hours", 86400),
+    "7d": ("7 days", 604800),
+}
+DEFAULT_RANGE = "1h"
+# Action filter key -> configured actions (None = every logged element).
+ACTION_FILTERS = {"deny": DENY_ACTIONS, "accept": ("accept",), "all": None}
+DEFAULT_ACTIONS = "deny"
+MESSAGE_CAP = 1000
+UNKNOWN_CAP = 200
+_PORT = re.compile(r"^\d{1,5}$")
+
+
+def _phrase(value):
+    escaped = str(value).replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
+
+
+def _logged_address(value):
+    """An address as VyOS writes it in a log line (IPv6 fully expanded)."""
+    address = ipaddress.ip_address(value)
+    return address.exploded if address.version == 6 else str(address)
+
+
+def parse_params(args, elements):
+    """
+    Validate the Logs page query string.
+
+    Returns:
+        tuple: (params, errors). ``params`` has ``range``, ``actions``,
+        ``element``, ``src``, ``dst``, ``port`` (invalid values replaced by
+        defaults / blanks); ``errors`` lists what was dropped.
+    """
+    errors = []
+    range_key = args.get("range") or DEFAULT_RANGE
+    if range_key not in RANGES:
+        errors.append("Unknown time range; showing the last hour.")
+        range_key = DEFAULT_RANGE
+    actions = args.get("actions") or DEFAULT_ACTIONS
+    if actions not in ACTION_FILTERS:
+        actions = DEFAULT_ACTIONS
+    element = args.get("element") or ""
+    if element and element not in {e["key"] for e in elements}:
+        errors.append("That rule is not in this configuration.")
+        element = ""
+    params = {"range": range_key, "actions": actions, "element": element,
+              "src": "", "dst": "", "port": ""}
+    for key in ("src", "dst"):
+        value = (args.get(key) or "").strip()
+        if value:
+            try:
+                params[key] = ipaddress.ip_address(value).compressed
+            except ValueError:
+                errors.append(f"{key.upper()} must be a single IP address.")
+    port = (args.get("port") or "").strip()
+    if port:
+        if _PORT.match(port) and int(port) <= 65535:
+            params["port"] = str(int(port))
+        else:
+            errors.append("Port must be a number from 0 to 65535.")
+    return params, errors
+
+
+def _filter_query(params):
+    clauses = []
+    if params["src"]:
+        clauses.append("message:" + _phrase("SRC=" + _logged_address(params["src"])))
+    if params["dst"]:
+        clauses.append("message:" + _phrase("DST=" + _logged_address(params["dst"])))
+    if params["port"]:
+        clauses.append(
+            "(message:" + _phrase("SPT=" + params["port"])
+            + " OR message:" + _phrase("DPT=" + params["port"]) + ")"
+        )
+    return clauses
+
+
+def run_query(client, user_data, source, params, cap=MESSAGE_CAP):
+    """
+    Query Graylog for the Logs page and build its model.
+
+    ``client`` is a ``GraylogClient`` (any object with ``counts`` and
+    ``messages``); all errors it raises propagate.
+
+    Returns:
+        dict: ``build_view`` output plus ``params``, ``range_label``,
+        ``sample_total`` (messages matching in the window), ``capped``,
+        ``selected`` (elements queried) and ``logged_total`` / ``elements``.
+    """
+    elements = config_elements(user_data)
+    selected = select_elements(
+        elements, ACTION_FILTERS[params["actions"]], params["element"] or None
+    )
+    seconds = RANGES[params["range"]][1]
+    base = " AND ".join(["source:" + _phrase(source)] + _filter_query(params))
+    prefixes = sorted({e["prefix"] for e in selected})
+
+    counts, rows, total = {}, [], 0
+    if prefixes:
+        counts = client.counts(base, {p: "message:" + _phrase(p) for p in prefixes}, seconds)
+        anyof = " OR ".join("message:" + _phrase(p) for p in prefixes)
+        rows, total = client.messages(f"{base} AND ({anyof})", seconds, cap)
+
+    view = build_view(selected, counts, rows, params["src"], params["dst"], params["port"])
+
+    # Firewall lines from this device whose prefix no logged element of the
+    # config produces: logging switched off in FW-GUI, rules deleted, state
+    # policies, or configuration made outside FW-GUI. Sampled, so counts are
+    # a lower bound; skipped when looking at one element.
+    unknown = []
+    if not params["element"]:
+        known = sorted(prefix_index(elements))
+        query = f"{base} AND ({FIREWALL_LINE_QUERY})"
+        if known:
+            query += " AND NOT (" + " OR ".join("message:" + _phrase(p) for p in known) + ")"
+        extra, _ = client.messages(query, seconds, UNKNOWN_CAP)
+        seen = Counter()
+        for item in extra:
+            parsed = parse_message(item.get("message", ""))
+            if parsed:
+                seen[parsed["prefix"]] += 1
+        unknown = seen.most_common()
+    view["unknown"] = unknown
+
+    view.update(
+        params=params,
+        range_label=RANGES[params["range"]][0],
+        sample_total=total,
+        capped=total > len(rows),
+        selected=selected,
+        elements=elements,
+        logged_total=sum(1 for e in elements if e["logged"]),
+    )
+    return view
