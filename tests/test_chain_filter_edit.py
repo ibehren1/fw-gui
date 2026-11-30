@@ -7,7 +7,8 @@ Covers: the chain add form's logging checkbox reaching add_chain_to_data,
         chain edit (get_chain_detail, update_chain_in_data, the Edit link),
         filter edit (get_filter_detail, update_filter_in_data, the Edit link),
         chain delete (delete_chain_from_data, chain_jump_references),
-        chain duplicate (duplicate_chain_in_data)
+        chain duplicate (duplicate_chain_in_data),
+        new chain name and filter type checks (valid_new_chain, FILTER_TYPES)
 """
 
 from unittest.mock import patch
@@ -351,3 +352,75 @@ def test_chain_duplicate_rejects_bad_or_taken_name(auth_client, store, new_name)
                             data={"chain": "ipv4,WAN_LOCAL", "new_name": new_name})
     assert "/chain_duplicate?fw_chain=ipv4" in resp.headers["Location"]
     assert set(store.data["ipv4"]["chains"]) == before
+
+
+# ---------------------------------------------------------------------------
+# New chain / filter name checks
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", ["", "bad name", "a.b", "-x", "x');alert(1);('", "x;y"])
+def test_chain_add_rejects_bad_name(auth_client, store, name):
+    before = set(store.data["ipv4"]["chains"])
+    resp = auth_client.post(
+        "/chain_add",
+        data={"ip_version": "ipv4", "fw_chain": name, "description": "",
+              "default_action": "drop"},
+    )
+    assert resp.headers["Location"].endswith("/chain_add")
+    assert set(store.data["ipv4"]["chains"]) == before
+
+
+def test_chain_add_rejects_bad_ip_version(auth_client, store):
+    auth_client.post(
+        "/chain_add",
+        data={"ip_version": "ipv5", "fw_chain": "OK", "description": "",
+              "default_action": "drop"},
+    )
+    assert "ipv5" not in store.data
+
+
+def test_chain_add_strips_surrounding_space(auth_client, store):
+    resp = auth_client.post(
+        "/chain_add",
+        data={"ip_version": "ipv4", "fw_chain": " LAN_IN ", "description": "",
+              "default_action": "drop"},
+    )
+    assert resp.headers["Location"].endswith("/chain_view#ipv4LAN_IN")
+    assert "LAN_IN" in store.data["ipv4"]["chains"]
+
+
+def test_chain_add_form_has_name_pattern(auth_client, store):
+    body = auth_client.get("/chain_add").get_data(as_text=True)
+    assert 'pattern="[A-Za-z0-9][A-Za-z0-9_\\-]*"' in body
+
+
+def test_chain_edit_keeps_legacy_name(auth_client, store):
+    store.data["ipv4"]["chains"]["old.name"] = {
+        "rule-order": [],
+        "default": {"description": "", "default_action": "drop", "default_logging": False},
+    }
+    body = auth_client.get("/chain_add?fw_chain=ipv4,old.name").get_data(as_text=True)
+    assert "pattern=" not in body
+    auth_client.post(
+        "/chain_add",
+        data={"mode": "edit", "ip_version": "ipv4", "fw_chain": "old.name",
+              "description": "kept", "default_action": "accept"},
+    )
+    assert store.data["ipv4"]["chains"]["old.name"]["default"]["description"] == "kept"
+
+
+@pytest.mark.parametrize("ip_version, type", [
+    ("ipv4", "prerouting"), ("ipv4", "x');alert(1);('"), ("ipv5", "input"),
+])
+def test_filter_add_rejects_bad_type_or_version(auth_client, store, ip_version, type):
+    before = dict(store.data)
+    before_filters = set(store.data["ipv4"]["filters"])
+    resp = auth_client.post(
+        "/filter_add",
+        data={"ip_version": ip_version, "type": type, "description": "",
+              "default_action": "drop"},
+    )
+    assert resp.headers["Location"].endswith("/filter_add")
+    assert set(store.data) == set(before)
+    assert set(store.data["ipv4"]["filters"]) == before_filters

@@ -43,7 +43,9 @@
                     <label for="fw_chain" class="form-label">Chain Name</label>
                     <input type="text" name="fw_chain" id="fw_chain" class="form-input"
                            value="{{ chain_detail.chain_name if editing else '' }}"
-                           placeholder="Enter chain name" required{% if editing %} readonly{% endif %}>
+                           placeholder="Enter chain name" required{% if editing %} readonly{% else %}
+                           pattern="[A-Za-z0-9][A-Za-z0-9_\-]*"{% endif %}>
+                    {% if not editing %}<small class="form-help">Letters, digits, - and _</small>{% endif %}
                 </div>
 
                 <div class="form-group">

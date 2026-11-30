@@ -107,6 +107,10 @@ def add_filter_rule_to_data(session, request):
     return
 
 
+IP_VERSIONS = ("ipv4", "ipv6")
+FILTER_TYPES = ("input", "forward", "output")
+
+
 def add_filter_to_data(session, request):
     """
     Adds a new filter to the user's firewall configuration.
@@ -126,12 +130,17 @@ def add_filter_to_data(session, request):
     overwrite them.
 
     Returns:
-        bool: True if the filter was added, False if it already existed
+        True: The filter was added
+        False: That filter already exists
+        None: The IP version or type is invalid (nothing was read or written)
     """
-    user_data = read_user_data_file(f'{session["data_dir"]}/{session["firewall_name"]}')
-
     ip_version = request.form["ip_version"]
     type = request.form["type"]
+    if ip_version not in IP_VERSIONS or type not in FILTER_TYPES:
+        flash("A filter is an ipv4 or ipv6 input, forward or output filter.", "danger")
+        return None
+
+    user_data = read_user_data_file(f'{session["data_dir"]}/{session["firewall_name"]}')
 
     filters = user_data.setdefault(ip_version, {}).setdefault("filters", {})
     if type in filters:

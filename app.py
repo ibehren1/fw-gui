@@ -1284,13 +1284,13 @@ def chain_add():
     if request.method == "POST":
         if request.form.get("mode") == "edit":
             update_chain_in_data(session, request)
-        else:
-            add_chain_to_data(session, request)
+        elif add_chain_to_data(session, request) is None:
+            return redirect(url_for("chain_add"))
 
         return redirect(
             url_for(
                 "chain_view",
-                _anchor=request.form["ip_version"] + request.form["fw_chain"],
+                _anchor=request.form["ip_version"] + request.form["fw_chain"].strip(),
             )
         )
 
@@ -1638,8 +1638,8 @@ def filter_add():
     if request.method == "POST":
         if request.form.get("mode") == "edit":
             update_filter_in_data(session, request)
-        else:
-            add_filter_to_data(session, request)
+        elif add_filter_to_data(session, request) is None:
+            return redirect(url_for("filter_add"))
 
         return redirect(
             url_for(

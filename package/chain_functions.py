@@ -215,6 +215,31 @@ def add_rule_to_data(session, request):
     return
 
 
+# A new chain name: what VyOS accepts as a bareword, without the "." that
+# generate_config tolerates (a dotted key is awkward in a MongoDB document).
+# Applied to new names only (add, duplicate); existing chains keep theirs.
+_NEW_CHAIN_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+IP_VERSIONS = ("ipv4", "ipv6")
+
+
+def valid_new_chain(ip_version, name):
+    """
+    True if (ip_version, name) may be used for a new chain; otherwise flashes
+    why and returns False.
+    """
+    if ip_version not in IP_VERSIONS:
+        flash("IP version must be ipv4 or ipv6.", "danger")
+        return False
+    if not _NEW_CHAIN_NAME.match(name):
+        flash(
+            "Chain name must start with a letter or digit and contain only "
+            "letters, digits, - and _.",
+            "danger",
+        )
+        return False
+    return True
+
+
 def add_chain_to_data(session, request):
     """
     Adds a new firewall chain to the user's data structure and saves it.
@@ -235,13 +260,17 @@ def add_chain_to_data(session, request):
     overwrite them.
 
     Returns:
-        bool: True if the chain was added, False if it already existed
+        True: The chain was added
+        False: A chain of that name already exists
+        None: The IP version or name is invalid (nothing was read or written)
     """
+    ip_version = request.form["ip_version"]
+    fw_chain = request.form["fw_chain"].strip()
+    if not valid_new_chain(ip_version, fw_chain):
+        return None
+
     # Get user's data
     user_data = read_user_data_file(f'{session["data_dir"]}/{session["firewall_name"]}')
-
-    ip_version = request.form["ip_version"]
-    fw_chain = request.form["fw_chain"]
 
     chains = user_data.setdefault(ip_version, {}).setdefault("chains", {})
     if fw_chain in chains:
@@ -950,11 +979,6 @@ def delete_chain_from_data(session, request):
     return True
 
 
-# A new chain name: what VyOS accepts as a bareword, without the "." that
-# generate_config tolerates (a dotted key is awkward in a MongoDB document).
-_NEW_CHAIN_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
-
-
 def duplicate_chain_in_data(session, request):
     """
     Copies a chain, its options and every rule, under a new name in the same
@@ -976,12 +1000,7 @@ def duplicate_chain_in_data(session, request):
     source = _get_chain(user_data, ip_version, fw_chain)
     if source is None:
         return None
-    if not _NEW_CHAIN_NAME.match(new_name):
-        flash(
-            "Chain name must start with a letter or digit and contain only "
-            "letters, digits, - and _.",
-            "danger",
-        )
+    if not valid_new_chain(ip_version, new_name):
         return None
     if new_name in user_data[ip_version]["chains"]:
         flash(f"Chain {ip_version}/{new_name} already exists.", "danger")
