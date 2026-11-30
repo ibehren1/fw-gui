@@ -2645,7 +2645,8 @@ def select_firewall_config():
     handles reading/writing snapshot data as needed.
 
     Returns:
-        Response: Redirects to either snapshot diff view or config display
+        Response: Redirects to the snapshot diff chooser, the Snapshots page
+                  (after creating or deleting a snapshot) or config display
     """
     # If choosing Snapshot Diff
     if request.form["file"] == "Snapshot Diff":
@@ -2717,6 +2718,10 @@ def select_firewall_config():
     # A new snapshot goes straight to the Snapshots page so it can be tagged.
     if snapshot == "create":
         return _snapshot_created(created_snapshot)
+    # After deleting one, back to the Snapshots page to see what is left.
+    if snapshot == "delete":
+        flash(f"Deleted snapshot {snapshot_name}.", "success")
+        return redirect(url_for("snapshot_manage"))
 
     return _after_selecting()
 
