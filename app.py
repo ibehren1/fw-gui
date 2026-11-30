@@ -148,6 +148,16 @@ from package.config_import import (
     import_config,
     interface_addresses_from_output,
 )
+from package.graylog_client import GraylogError
+from package.graylog_logs import RANGES, config_elements, parse_params, run_query
+from package.graylog_settings import (
+    clear_session_settings,
+    client_for,
+    effective_source,
+    get_settings,
+    read_session_config,
+    save_session_settings,
+)
 from package.host_key_store import (
     HostKeyMismatch,
     clear_pinned_key,
@@ -2017,6 +2027,92 @@ def configuration_release():
         enabled=features,
         features=FEATURES,
         milestones=milestone_rows(),
+        file_list=list_user_files(session),
+        snapshot_list=list_snapshots(session),
+        firewall_name=session["firewall_name"],
+        username=session["username"],
+    )
+
+
+@app.route("/graylog_settings", methods=["GET", "POST"])
+@login_required
+@requires_firewall
+def graylog_settings():
+    """
+    Graylog connection for the selected config (package/graylog_settings.py).
+
+    POST ``action``: ``save`` stores URL / token / source / TLS on the config
+    document (token encrypted, blank keeps the stored one); ``test`` checks
+    the stored settings and lists the syslog sources sending VyOS firewall
+    lines; ``clear`` removes the settings and token.
+    """
+    test = None
+    if request.method == "POST":
+        action = request.form.get("action", "save")
+        if action == "clear":
+            clear_session_settings(session)
+            flash("Graylog settings removed.", "success")
+            return redirect(url_for("graylog_settings"))
+        if action == "save":
+            error = save_session_settings(session, request.form, app.secret_key)
+            if error:
+                flash(error, "danger")
+            else:
+                flash("Graylog settings saved.", "success")
+            return redirect(url_for("graylog_settings"))
+        if action == "test":
+            try:
+                graylog = client_for(read_session_config(session), app.secret_key)
+                test = {"version": graylog.server_version(), "sources": graylog.sources()}
+            except GraylogError as error:
+                test = {"error": str(error)}
+
+    user_data = read_session_config(session)
+    return render_template(
+        "graylog_settings.html",
+        settings=get_settings(user_data),
+        source=effective_source(user_data),
+        test=test,
+        file_list=list_user_files(session),
+        snapshot_list=list_snapshots(session),
+        firewall_name=session["firewall_name"],
+        username=session["username"],
+    )
+
+
+@app.route("/logs")
+@login_required
+@requires_firewall
+def logs():
+    """
+    Firewall log hits from Graylog for the selected config.
+
+    Query string: ``range``, ``actions`` (deny / accept / all), ``element``
+    (one rule, e.g. ``ipv4:chain:wan_in:default``), ``src``, ``dst``,
+    ``port``. Hits per chain/filter rule come from Graylog counts over the
+    whole window; the message table is the newest 1000 lines. See
+    package/graylog_logs.py. Read-only.
+    """
+    user_data = read_session_config(session)
+    settings = get_settings(user_data)
+    source = effective_source(user_data)
+    view, error, warnings = None, None, []
+    params = None
+    if settings["configured"] and source:
+        params, warnings = parse_params(request.args, config_elements(user_data))
+        try:
+            view = run_query(client_for(user_data, app.secret_key), user_data, source, params)
+        except GraylogError as exc:
+            error = str(exc)
+    return render_template(
+        "logs.html",
+        settings=settings,
+        source=source,
+        view=view,
+        params=params,
+        error=error,
+        warnings=warnings,
+        ranges=RANGES,
         file_list=list_user_files(session),
         snapshot_list=list_snapshots(session),
         firewall_name=session["firewall_name"],

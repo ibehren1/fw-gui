@@ -1,0 +1,111 @@
+{% extends "basic_page.html" %}
+{% import "_macros.html" as ui %}
+{% block body %}
+<div class="extra-config">
+    <h2 class="section-title">Graylog</h2>
+    <p class="section-description">
+        Connect this configuration to the Graylog instance the firewall sends its syslog to,
+        and the <a href="{{ url_for('logs') }}">Logs</a> page shows what hits each logged chain or
+        filter rule and default action. Only the raw syslog message is read, so no Graylog
+        extractor or pipeline is needed. Turn on logging for a rule or default action in
+        Chains / Filters and push the configuration for it to appear.
+    </p>
+
+    {{ ui.flash_messages() }}
+
+    {% if settings.url.startswith("http://") %}
+    <div class="alert alert-warning">This URL uses plain HTTP: the Graylog token and the log data cross the network unencrypted.</div>
+    {% endif %}
+
+    <form action="{{ url_for('graylog_settings') }}" method="post" class="extra-form" autocomplete="off">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="extra-form-content">
+            <div class="form-group">
+                <label for="url" class="form-label">Graylog URL</label>
+                <input type="url" name="url" id="url" class="form-input" required
+                       value="{{ settings.url }}" placeholder="https://graylog.example.com">
+                <p class="field-description">The web/API address, with a path if Graylog is behind a proxy prefix. Redirects are not followed.</p>
+            </div>
+
+            <div class="form-group">
+                <label for="token" class="form-label">Access token</label>
+                <input type="password" name="token" id="token" class="form-input" autocomplete="new-password"
+                       placeholder="{{ 'Set (leave blank to keep)' if settings.token_set else 'Graylog access token' }}">
+                <p class="field-description">
+                    Create one under System &rarr; Users &rarr; Edit tokens, for a user that may search the firewall's messages.
+                    It is stored encrypted with a key derived from APP_SECRET_KEY and never shown again; at rest it is only
+                    as safe as that key, so make sure APP_SECRET_KEY is not the shipped default.
+                </p>
+            </div>
+
+            <div class="form-group">
+                <label for="source" class="form-label">Syslog source</label>
+                <input type="text" name="source" id="source" class="form-input"
+                       value="{{ settings.source }}" placeholder="{{ settings.default_source or 'VyOS host-name' }}">
+                <p class="field-description">
+                    The firewall's <span class="mono">source</span> in Graylog, normally its VyOS host-name. Blank uses this
+                    configuration's SSH hostname{% if settings.default_source %} (<span class="mono">{{ settings.default_source }}</span>){% endif %}.
+                    Test the connection to list the sources sending firewall logs.
+                </p>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label">TLS certificate</label>
+                <div class="radio-group">
+                    {% for value, label in [("verify", "Verify (system CAs)"), ("ca", "Verify with a custom CA"), ("insecure", "Do not verify (self-signed)")] %}
+                    <label class="radio-item">
+                        <input type="radio" name="tls" value="{{ value }}" data-graylog-tls {% if settings.tls == value %}checked{% endif %}>
+                        <span>{{ label }}</span>
+                    </label>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <div class="form-group" id="graylog-ca"{% if settings.tls != "ca" %} hidden{% endif %}>
+                <label for="ca_pem" class="form-label">CA certificate (PEM)</label>
+                <textarea name="ca_pem" id="ca_pem" class="form-textarea" placeholder="-----BEGIN CERTIFICATE-----">{{ settings.ca_pem }}</textarea>
+            </div>
+
+            <div class="form-actions">
+                <button type="submit" name="action" value="save" class="btn btn-primary">Save Graylog settings</button>
+                {% if settings.configured %}
+                <button type="submit" name="action" value="test" class="btn" formnovalidate>Test connection</button>
+                <button type="submit" name="action" value="clear" class="btn btn-danger" formnovalidate
+                        data-confirm="Remove the Graylog settings and stored token from this configuration?">Remove</button>
+                {% endif %}
+            </div>
+        </div>
+    </form>
+
+    {% if test %}
+    <div class="block">
+        <div class="block-head"><div class="block-title"><h3>Connection test</h3></div></div>
+        <div class="block-body">
+            {% if test.error %}
+            <div class="alert alert-danger">{{ test.error }}</div>
+            {% else %}
+            <p><span class="pill pill-ok">Connected</span> Graylog {{ test.version }}. Test uses the saved settings.</p>
+            {% if test.sources %}
+            <table class="grid">
+                <thead><tr><th>Source sending VyOS firewall logs (last 24 hours)</th><th class="r">Lines</th><th></th></tr></thead>
+                <tbody>
+                    {% for name, count in test.sources %}
+                    <tr>
+                        <td class="mono">{{ name }}{% if name == source %} <span class="pill pill-info">in use</span>{% endif %}</td>
+                        <td class="r mono">{{ "{:,}".format(count) }}</td>
+                        <td class="row-actions"><button type="button" class="btn btn-sm" data-fill-source="{{ name }}">Use</button></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            <p class="field-description">"Use" fills in the source field; save to keep it.</p>
+            {% else %}
+            <div class="alert alert-warning">No VyOS firewall log lines reached this Graylog in the last 24 hours (or the token's user cannot see them).</div>
+            {% endif %}
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+</div>
+<script src="{{ url_for('static', filename='graylog.js', v=ASSET_VERSION) }}"></script>
+{% endblock body %}

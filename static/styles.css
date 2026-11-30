@@ -1515,6 +1515,15 @@ legend { padding: 0 6px; margin-left: -6px; }
 .zm .v-blocked b { color: var(--danger); }
 .zm .v-unknown b { color: var(--warn); }
 
+/* Logs page (templates/logs.html): filter bar and the log line table. */
+.logs-filter-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 12px; }
+.logs-filter-row .field { display: flex; flex-direction: column; gap: 4px; min-width: 140px; }
+.logs-filter-row .form-input, .logs-filter-row .form-select { width: 100%; }
+.logs-filter-row .logs-port { min-width: 80px; width: 90px; }
+.logs-filter-actions { display: flex; gap: 8px; margin-left: auto; }
+.logs-top { margin-bottom: 14px; }
+.logs-lines td { vertical-align: top; }
+
 @media print {
     .topbar, .nav, .foot, .viz-tabs, .viz-bar, .viz-panel, .page-actions { display: none !important; }
     .shell { display: block; }
