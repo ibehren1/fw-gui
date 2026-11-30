@@ -1,0 +1,67 @@
+{% extends "basic_page.html" %}
+{% import "_macros.html" as ui %}
+{% block body %}
+<div class="page-head">
+    <div>
+        <h2>Add set commands: preview</h2>
+        <p class="lead">What applying {{ report.applied }} set command{{ "" if report.applied == 1 else "s" }} would change in <span class="mono strong">{{ target }}</span>. Nothing is saved yet.</p>
+    </div>
+</div>
+
+{{ ui.flash_messages() }}
+
+{% for warning in report.warnings %}<div class="alert alert-warning">{{ warning }}</div>{% endfor %}
+
+<div class="block-grid">
+    <div class="block">
+        <div class="block-head"><div class="block-title"><h3>Elements</h3></div></div>
+        <table class="grid">
+            <tbody>
+                <tr><td>Added</td><td>{% for e in report.added %}<div class="mono">{{ e }}</div>{% else %}<span class="muted">none</span>{% endfor %}</td></tr>
+                <tr><td>Changed</td><td>{% for e in report.changed %}<div class="mono">{{ e }}</div>{% else %}<span class="muted">none</span>{% endfor %}</td></tr>
+                {% if report.unchanged %}<tr><td>Already as pasted</td><td>{% for e in report.unchanged %}<div class="mono">{{ e }}</div>{% endfor %}</td></tr>{% endif %}
+                {% if report.interfaces_added %}<tr><td>Interfaces added</td><td>{% for name in report.interfaces_added %}<div class="mono">{{ name }}</div>{% endfor %}<span class="muted small">names only; set their type and description on the Interfaces page</span></td></tr>{% endif %}
+                <tr><td>Kept as extra items</td><td>{% for line in report.extra_added %}<div class="mono small">{{ line }}</div>{% else %}<span class="muted">none</span>{% endfor %}</td></tr>
+            </tbody>
+        </table>
+    </div>
+
+    {% if report.skipped %}
+    <div class="block">
+        <div class="block-head"><div class="block-title"><h3>Skipped</h3><span class="meta">{{ report.skipped|length }} line{{ "" if report.skipped|length == 1 else "s" }} not applied</span></div></div>
+        <div class="block-body">
+            <p class="form-help">Only <span class="mono">set firewall ...</span> commands are applied.</p>
+            {% for line in report.skipped[:50] %}<div class="mono small">{{ line }}</div>{% endfor %}
+            {% if report.skipped|length > 50 %}<div class="muted small">+{{ report.skipped|length - 50 }} more</div>{% endif %}
+        </div>
+    </div>
+    {% endif %}
+</div>
+
+<div class="block">
+    <div class="block-head"><div class="block-title"><h3>Pushed configuration</h3><span class="meta">set commands a push gains (+) or loses (&minus;)</span></div></div>
+    <div class="block-body">
+        {% if nothing %}
+        <p class="muted">No change: {{ target }} already holds everything the commands set.</p>
+        {% else %}
+<pre class="set-merge-diff">{% for line in report.lines_removed %}<span class="del">- {{ line }}</span>
+{% endfor %}{% for line in report.lines_added %}<span class="add">+ {{ line }}</span>
+{% endfor %}</pre>
+        {% endif %}
+    </div>
+</div>
+
+<div class="form-actions">
+    <a class="btn" href="{{ url_for('configurations', _anchor='set-import') }}">Cancel</a>
+    {% if not nothing %}
+    <form action="{{ url_for('set_commands_apply') }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="target" value="{{ target }}">
+        <input type="hidden" name="digest" value="{{ digest }}">
+        <textarea name="set_commands" hidden>{{ commands }}</textarea>
+        <button type="submit" class="btn btn-primary">Apply to {{ target }}</button>
+    </form>
+    {% endif %}
+</div>
+<p class="muted small">Applying snapshots {{ target }} first (tag "before set import"), so the change can be undone from Snapshots.</p>
+{% endblock body %}

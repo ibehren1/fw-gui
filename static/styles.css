@@ -1524,6 +1524,11 @@ legend { padding: 0 6px; margin-left: -6px; }
 .zm td .obs.obs-warn { color: var(--warn); font-weight: 600; }
 .viz-panel td.hits-cell { text-align: right; white-space: nowrap; font-family: var(--mono); font-size: 0.9em; }
 
+/* Add set commands preview (templates/set_merge_preview.html). */
+.set-merge-diff { margin: 0; padding: 10px 12px; max-height: 480px; overflow: auto; background: var(--input-bg); border: 1px solid var(--line); border-radius: var(--r); font-size: 0.88em; line-height: 1.55; white-space: pre-wrap; }
+.set-merge-diff .add { color: var(--ok); }
+.set-merge-diff .del { color: var(--danger); }
+
 /* Logs page (templates/logs.html): filter bar and the log line table. */
 .logs-filter-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 12px; }
 .logs-filter-row .field { display: flex; flex-direction: column; gap: 4px; min-width: 140px; }

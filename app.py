@@ -33,6 +33,7 @@ from io import BytesIO
 
 import base64
 import hashlib
+import json
 from functools import wraps
 from urllib.parse import urlsplit
 
@@ -113,6 +114,7 @@ from package.data_file_functions import (
     write_user_data_file,
 )
 from package.diff_functions import process_diff
+from package.set_merge import SetMergeError, merge_set_commands
 from package.filter_functions import (
     add_filter_rule_to_data,
     add_filter_to_data,
@@ -3021,6 +3023,114 @@ def import_firewall_config():
         firewall_name=name,
         username=session["username"],
     )
+
+
+def _set_merge_input(form, files):
+    """(target config name, pasted text) for the set-command merge, or raises."""
+    target = form.get("target", "").strip()
+    if target not in list_user_files(session):
+        raise SetMergeError("Choose one of your configurations.")
+    upload = files.get("set_file")
+    if upload and upload.filename:
+        data = upload.read(MAX_IMPORT_BYTES + 1)
+    else:
+        data = form.get("set_commands", "").encode("utf-8")
+    if len(data) > MAX_IMPORT_BYTES:
+        raise SetMergeError("The commands are too large to import.")
+    if not data.strip():
+        raise SetMergeError("Paste or choose a file of set firewall commands.")
+    return target, data.decode("utf-8", errors="replace")
+
+
+def _config_digest(user_data):
+    """Fingerprint of a stored config, to spot a change between preview and apply."""
+    blob = json.dumps(user_data, sort_keys=True, default=str).encode("utf-8")
+    return hashlib.sha256(blob).hexdigest()
+
+
+@app.route("/set_commands_preview", methods=["POST"])
+@login_required
+def set_commands_preview():
+    """
+    Preview merging pasted `set firewall` commands into an existing config.
+
+    Nothing is written: the page shows what the merge adds and changes
+    (package/set_merge.py), with Apply / Cancel. Apply re-runs the merge.
+    """
+    request.max_form_memory_size = MAX_IMPORT_BYTES + 64 * 1024
+    back = redirect(url_for("configurations", _anchor="set-import"))
+    try:
+        target, text = _set_merge_input(request.form, request.files)
+        user_data = read_user_data_file(f"{session['data_dir']}/{target}")
+        merged, report = merge_set_commands(user_data, text)
+    except SetMergeError as e:
+        flash(str(e), "danger")
+        return back
+    return render_template(
+        "set_merge_preview.html",
+        report=report,
+        target=target,
+        commands=text,
+        digest=_config_digest(user_data),
+        nothing=not report["lines_added"] and not report["lines_removed"],
+        file_list=list_user_files(session),
+        firewall_name=session.get("firewall_name"),
+        username=session["username"],
+    )
+
+
+@app.route("/set_commands_apply", methods=["POST"])
+@login_required
+def set_commands_apply():
+    """
+    Apply a previewed set-command merge: snapshot the config, then write it.
+
+    The merge is computed again from the stored config; if that config
+    changed since the preview, nothing is written and the user is sent back
+    to review the new result.
+    """
+    request.max_form_memory_size = MAX_IMPORT_BYTES + 64 * 1024
+    back = redirect(url_for("configurations", _anchor="set-import"))
+    try:
+        target = request.form.get("target", "").strip()
+        if target not in list_user_files(session):
+            raise SetMergeError("Choose one of your configurations.")
+        text = request.form.get("set_commands", "")
+        filename = f"{session['data_dir']}/{target}"
+        user_data = read_user_data_file(filename)
+        if request.form.get("digest") != _config_digest(user_data):
+            raise SetMergeError(
+                f"{target} changed since the preview. Paste the commands again to review the new result."
+            )
+        merged, report = merge_set_commands(user_data, text)
+    except SetMergeError as e:
+        flash(str(e), "danger")
+        return back
+    if not report["lines_added"] and not report["lines_removed"]:
+        flash(f"Nothing to change in {target}.", "warning")
+        return back
+
+    snapshot = create_snapshot(filename, "before set import")
+    write_user_data_file(filename, merged)
+    logging.info(
+        f"Merged {report['applied']} set commands into <{target}>: "
+        f"+{len(report['lines_added'])} -{len(report['lines_removed'])} lines"
+    )
+
+    # Select it, as the JSON import does.
+    if session.get("firewall_name") != target:
+        session["firewall_name"] = target
+        session["hostname"], session["port"] = get_system_name(session)
+        # B105 -- Intentional hardcoding of password to ""
+        session["ssh_user"] = ""
+        session["ssh_pass"] = ""  # nosec
+        session["ssh_keyname"] = ""
+    flash(
+        f"Added the set commands to {target}"
+        + (f"; the previous version is snapshot {snapshot}." if snapshot else "."),
+        "success",
+    )
+    return redirect(url_for("display_config"))
 
 
 @app.route("/upload_json", methods=["POST"])
