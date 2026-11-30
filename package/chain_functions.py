@@ -15,7 +15,9 @@
     - logging: For logging functionality
 """
 
+import copy
 import logging
+import re
 
 from flask import flash
 
@@ -882,3 +884,65 @@ def _get_chain(user_data, ip_version, fw_chain):
         return None
 
     return chain
+
+
+def chain_jump_references(user_data, ip_version, fw_chain):
+    """
+    The filter rules that jump to a chain: ["<hook> rule <n>", ...].
+
+    Filter rules store their target as "fw_chain" and can only jump within
+    their own IP version, so only that version's filters are searched.
+    """
+    refs = []
+    filters = ((user_data or {}).get(ip_version) or {}).get("filters") or {}
+    for hook, fw_filter in filters.items():
+        if not isinstance(fw_filter, dict):
+            continue
+        for number, rule in (fw_filter.get("rules") or {}).items():
+            if isinstance(rule, dict) and rule.get("fw_chain") == fw_chain:
+                refs.append(f"{hook} rule {number}")
+    return sorted(refs)
+
+
+def delete_chain_from_data(session, request):
+    """
+    Deletes a whole chain (options and rules).
+
+    Refused while any filter rule jumps to it: VyOS rejects a jump-target
+    that does not exist, so the next push would fail. A mention in extra
+    items does not block the delete but is warned about.
+
+    Form data expected:
+        chain: "<ip_version>,<chain name>"
+
+    Returns:
+        bool: True if the chain was deleted
+    """
+    user_data = read_user_data_file(f'{session["data_dir"]}/{session["firewall_name"]}')
+
+    ip_version, _, fw_chain = request.form["chain"].partition(",")
+    if _get_chain(user_data, ip_version, fw_chain) is None:
+        return False
+
+    refs = chain_jump_references(user_data, ip_version, fw_chain)
+    if refs:
+        flash(
+            f"Chain {ip_version}/{fw_chain} not deleted: {ip_version} filter "
+            f"{', '.join(refs)} jump to it. Change or delete those rules first.",
+            "danger",
+        )
+        return False
+
+    del user_data[ip_version]["chains"][fw_chain]
+
+    write_user_data_file(f'{session["data_dir"]}/{session["firewall_name"]}', user_data)
+
+    flash(f"Chain {ip_version}/{fw_chain} deleted.", "success")
+    extra = "\n".join(i for i in (user_data.get("extra-items") or []) if isinstance(i, str))
+    if re.search(rf"(?<![\w-]){re.escape(fw_chain)}(?![\w-])", extra):
+        flash(
+            f"Extra items still mention {fw_chain}; check them before pushing.",
+            "warning",
+        )
+
+    return True

@@ -1,10 +1,12 @@
 """
-Tests for editing a chain's or filter's own options (description, default
-action, default logging) through /chain_add and /filter_add.
+Tests for managing chains and filters themselves, as opposed to their rules:
+editing their own options (description, default action, default logging),
+and deleting chains.
 
 Covers: the chain add form's logging checkbox reaching add_chain_to_data,
         chain edit (get_chain_detail, update_chain_in_data, the Edit link),
-        filter edit (get_filter_detail, update_filter_in_data, the Edit link)
+        filter edit (get_filter_detail, update_filter_in_data, the Edit link),
+        chain delete (delete_chain_from_data, chain_jump_references)
 """
 
 from unittest.mock import patch
@@ -32,7 +34,7 @@ def _data():
                     "log": False,
                     "rules": {
                         "1": {"description": "a", "action": "jump",
-                              "jump_target": "WAN_LOCAL", "ip_version": "ipv4",
+                              "fw_chain": "WAN_LOCAL", "ip_version": "ipv4",
                               "interface": "eth0", "direction": "in"},
                     },
                 }
@@ -243,3 +245,61 @@ def test_filter_add_refuses_existing_filter(auth_client, store):
               "default_action": "accept"},
     )
     assert store.data["ipv4"]["filters"]["input"] == before
+
+
+# ---------------------------------------------------------------------------
+# Chain delete
+# ---------------------------------------------------------------------------
+
+
+def _add_unreferenced_chain(store, name="SPARE"):
+    store.data["ipv4"]["chains"][name] = {
+        "rule-order": ["10"],
+        "default": {"description": "", "default_action": "drop", "default_logging": False},
+        "10": {"description": "r", "action": "accept", "protocol": "tcp"},
+    }
+
+
+def test_chain_view_has_delete_button(auth_client, store):
+    body = auth_client.get("/chain_view").get_data(as_text=True)
+    assert 'action="/chain_delete"' in body
+    assert 'name="chain" value="ipv4,WAN_LOCAL"' in body
+
+
+def test_chain_delete_removes_chain(auth_client, store):
+    _add_unreferenced_chain(store)
+    resp = auth_client.post("/chain_delete", data={"chain": "ipv4,SPARE"})
+    assert resp.headers["Location"].endswith("/chain_view#ipv4")
+    assert "SPARE" not in store.data["ipv4"]["chains"]
+    assert "WAN_LOCAL" in store.data["ipv4"]["chains"]
+
+
+def test_chain_delete_refused_while_filter_jumps_to_it(auth_client, store):
+    resp = auth_client.post("/chain_delete", data={"chain": "ipv4,WAN_LOCAL"},
+                            follow_redirects=True)
+    assert "WAN_LOCAL" in store.data["ipv4"]["chains"]
+    assert "input rule 1" in resp.get_data(as_text=True)
+
+
+def test_chain_delete_ignores_other_family_jumps(auth_client, store):
+    _add_unreferenced_chain(store)
+    store.data["ipv6"] = {"filters": {"input": {"rule-order": ["1"], "rules": {
+        "1": {"action": "jump", "fw_chain": "SPARE"}}}}}
+    auth_client.post("/chain_delete", data={"chain": "ipv4,SPARE"})
+    assert "SPARE" not in store.data["ipv4"]["chains"]
+
+
+def test_chain_delete_warns_on_extra_items_mention(auth_client, store):
+    _add_unreferenced_chain(store)
+    store.data["extra-items"] = ["set firewall ipv4 name OTHER rule 5 jump-target SPARE"]
+    resp = auth_client.post("/chain_delete", data={"chain": "ipv4,SPARE"},
+                            follow_redirects=True)
+    assert "SPARE" not in store.data["ipv4"]["chains"]
+    assert "Extra items still mention SPARE" in resp.get_data(as_text=True)
+
+
+@pytest.mark.parametrize("chain", ["ipv4,NOPE", "ipv9,WAN_LOCAL", "ipv4"])
+def test_chain_delete_unknown_chain_changes_nothing(auth_client, store, chain):
+    before = {k: dict(v) for k, v in store.data["ipv4"]["chains"].items()}
+    auth_client.post("/chain_delete", data={"chain": chain})
+    assert store.data["ipv4"]["chains"] == before

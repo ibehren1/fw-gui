@@ -75,6 +75,7 @@ from package.chain_functions import (
     chain_defaults,
     assemble_list_of_chains,
     chain_next_rule_numbers,
+    delete_chain_from_data,
     delete_rule_from_data,
     get_chain_detail,
     move_chain_rule_in_data,
@@ -1403,6 +1404,23 @@ def chain_rule_add():
             next_rule_numbers=chain_next_rule_numbers(session),
             rule_detail=rule_detail_defaults,
         )
+
+
+@app.route("/chain_delete", methods=["POST"])
+@login_required
+@requires_firewall
+def chain_delete():
+    """
+    Delete a whole chain, refused while a filter rule jumps to it.
+
+    Returns:
+        Response: Redirect to the chain view, at the chain's section when it
+                  was kept
+    """
+    ip_version, _, fw_chain = request.form["chain"].partition(",")
+    if delete_chain_from_data(session, request):
+        return redirect(url_for("chain_view", _anchor=ip_version))
+    return redirect(url_for("chain_view", _anchor=ip_version + fw_chain))
 
 
 @app.route("/chain_rule_delete", methods=["POST"])
