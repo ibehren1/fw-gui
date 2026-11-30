@@ -270,6 +270,20 @@ name `filter`), and `A` is the action's first letter. Counts and samples come
 from `POST /api/views/search/sync` (count pivots, and a `messages` search type
 sorted newest first).
 
+The Visualize overlay (as of 4.4.9, `graylog_logs.visualize_hits`, served as
+`/visualize/hits.json` and fetched only when the user picks a window) counts
+exactly as well:
+
+- per logged element;
+- per chain and the interface a filter rule jumps to it from: chain prefixes
+  AND `IN=<if>` for an inbound jump, `OUT=<if>` for an outbound one;
+- per zone matrix cell, split into drop/reject vs accept: `IN=<a> OUT=<b>`.
+  To the router, `IN=<a> OUT= MAC` or `IN=<a> OUT= SRC` (no link layer
+  header, e.g. WireGuard); from it, `IN= OUT=<b>`. Not fetched when the config
+  has more than 16 interfaces.
+
+Nothing from the overlay is stored.
+
 **Chain rule** (keyed by id directly under the chain; a full match/action rule):
 
 | Field | Meaning |
