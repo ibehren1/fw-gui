@@ -239,4 +239,45 @@
             </div>
         </div>
     </div>
+
+    {% if file_list %}
+    <div class="block" id="set-import">
+        <div class="block-head"><div class="block-title"><h3>Add set commands</h3><span class="meta">to an existing configuration</span></div></div>
+        <div class="block-body">
+            <p class="form-help import-intro">
+                Paste <span class="mono">set firewall ...</span> commands (for example from
+                <span class="mono">show configuration commands | match firewall</span>, or written by hand) and they are
+                applied the way VyOS would apply them: a setting is replaced, a group gains the value, and a partial
+                line such as <span class="mono">... rule 10 log</span> edits just that rule. Rules and groups the
+                commands do not mention stay as they are. Other lines (<span class="mono">set system</span>,
+                <span class="mono">delete</span>, ...) are skipped. You see the changes before anything is saved, and
+                the configuration is snapshotted first.
+            </p>
+            <form action="{{ url_for('set_commands_preview') }}" method="post" enctype="multipart/form-data" class="import-way">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="form-grid">
+                    <label class="field">
+                        <span>Configuration</span>
+                        <select name="target" class="input" required>
+                            {% for name in file_list %}
+                            <option value="{{ name }}" {% if name == firewall_name %}selected{% endif %}>{{ name }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>File</span>
+                        <input type="file" name="set_file" accept=".txt,.conf,text/plain" class="form-file">
+                    </label>
+                    <label class="field wide">
+                        <span>Or paste them here</span>
+                        <textarea name="set_commands" rows="6" class="input mono" spellcheck="false" placeholder="set firewall ipv4 name WAN_IN rule 30 action 'accept'"></textarea>
+                    </label>
+                </div>
+                <div class="form-actions">
+                    <button type="submit" class="btn">Preview changes</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    {% endif %}
 {% endblock body %}

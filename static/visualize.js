@@ -9,6 +9,8 @@
 //   #viz-anim                  animate-packets checkbox
 //   #viz-download, #viz-print  export buttons
 //   #viz-stage, #viz-legend, #viz-panel, #viz-cap
+//   #viz-hits, #viz-hits-status  Graylog log hits window and its status
+//       (only when Graylog is set up); data-url-hits on #viz-root
 //
 // The URL hash keeps the view and family (#flow-ipv4) so a reload or a
 // shared link opens the same picture. Everything is drawn with plain SVG
@@ -55,6 +57,43 @@
     const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     const act = a => `<span class="act act-${esc(a)}">${esc(a || "?")}</span>`;
     const avg = arr => (arr.length ? arr.reduce((s, v) => s + v, 0) / arr.length : 1e9);
+
+    // Graylog log hits (package/graylog_logs.visualize_hits), fetched on
+    // demand from data-url-hits. null = overlay off. Only rules and default
+    // actions with logging on have a count; everything else is left out.
+    let HITS = null;
+    const fmtHits = n => (n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + "k" : String(n));
+    const famHits = famKey => (HITS ? HITS.families[famKey] : null);
+    // Hits of one element ("chain" | "filter", chain name or hook, rule n or
+    // "default"), or null when it is not logged.
+    function hitsOf(famKey, kind, name, n) {
+        const h = famHits(famKey);
+        if (!h) {
+            return null;
+        }
+        const v = h.rules[`${kind}:${name}:${n}`];
+        return v === undefined ? null : v;
+    }
+    // Sum over a chain's / filter's logged elements, or null if none is logged.
+    function hitsTotal(famKey, kind, name) {
+        const h = famHits(famKey);
+        if (!h) {
+            return null;
+        }
+        const pre = `${kind}:${name}:`;
+        let total = null;
+        Object.keys(h.rules).forEach(k => {
+            if (k.startsWith(pre)) {
+                total = (total || 0) + h.rules[k];
+            }
+        });
+        return total;
+    }
+    const isShared = (famKey, kind, name, n) => {
+        const h = famHits(famKey);
+        return !!h && h.shared.includes(`${kind}:${name}:${n}`);
+    };
+    const hitsText = v => `${fmtHits(v)} hit${v === 1 ? "" : "s"}`;
 
     const TYPE_LABEL = { public_wan: "Public WAN", private_wan: "Private WAN", lan: "LAN", dmz: "DMZ", custom: "Custom" };
     function ifColor(i) {
@@ -616,13 +655,18 @@
                 badge(rg, R.x + 38, R.cy, r.action, 54);
                 T(rg, R.x + 100, R.cy + 4, trunc(r.target || "", 14), "mono");
                 const where = r.disabled ? "disabled" : r.interface ? `${r.direction === "outbound" ? "out" : "in"} ${r.interface}` : "any";
-                T(rg, R.x + R.w - 10, R.cy + 4, trunc(where, 14), "small muted", { "text-anchor": "end" });
+                const hv = hitsOf(m.fam, "filter", f.hook, r.n);
+                T(rg, R.x + R.w - 10, R.cy + 4, hv === null ? trunc(where, 14) : hitsText(hv), hv === null ? "small muted" : "small hits" + (hv ? "" : " zero"), { "text-anchor": "end" });
             });
             const dy = P.y + HH + b.rules.length * RH + RH / 2;
             T(g, P.x + 10, dy + 4, "default", "small muted");
             badge(g, P.x + 100, dy, f.default, 50);
             if (!b.rules.length) {
                 T(g, P.x + 160, dy + 4, "no rules", "small muted");
+            }
+            const dv = hitsOf(m.fam, "filter", f.hook, "default");
+            if (dv !== null) {
+                T(g, P.x + P.w - 10, dy + 4, hitsText(dv), "small hits" + (dv ? "" : " zero"), { "text-anchor": "end" });
             }
         }));
 
@@ -647,6 +691,10 @@
             if (P.fold && !n.orphan && !n.missing) {
                 note += ` · default ${n.info.default}`;
             }
+            const ct = n.missing ? null : hitsTotal(m.fam, "chain", n.label);
+            if (ct !== null) {
+                note += ` · ${hitsText(ct)}`;
+            }
             T(g, rx, P.y + 19, note, n.missing || n.orphan ? "warn" : "small muted", { "text-anchor": "end" });
             if (P.fold) {
                 return;
@@ -657,9 +705,12 @@
                 S("rect", { x: R.x + 1, y: R.y, width: R.w - 2, height: RH, class: "row-hit" }, rg);
                 T(rg, R.x + 10, R.cy + 4, String(r.n), "mono muted");
                 badge(rg, R.x + 38, R.cy, r.action, 54);
-                const h = trunc(hint(r), 16);
-                T(rg, R.x + 100, R.cy + 4, trunc(r.description || (h ? "" : `rule ${r.n}`), Math.max(8, 26 - Math.ceil(h.length * 1.05))), "");
-                T(rg, R.x + R.w - 10, R.cy + 4, h, "mono small muted", { "text-anchor": "end" });
+                const hv = hitsOf(m.fam, "chain", n.label, r.n);
+                const h = hv === null ? trunc(hint(r), 16) : hitsText(hv);
+                // With hits on the right, the hint moves into the label when there is no description.
+                const label = r.description || (hv === null ? (h ? "" : `rule ${r.n}`) : hint(r) || `rule ${r.n}`);
+                T(rg, R.x + 100, R.cy + 4, trunc(label, Math.max(8, 26 - Math.ceil(h.length * 1.05))), "");
+                T(rg, R.x + R.w - 10, R.cy + 4, h, hv === null ? "mono small muted" : "mono small hits" + (hv ? "" : " zero"), { "text-anchor": "end" });
             });
             if (!n.missing) {
                 const dy = P.y + HH + n.info.rules.length * RH + RH / 2;
@@ -667,6 +718,11 @@
                 S("rect", { x: P.x + 1, y: dy - RH / 2, width: P.w - 2, height: RH, class: "row-hit" }, dg);
                 T(dg, P.x + 10, dy + 4, "default", "small muted");
                 badge(dg, P.x + 100, dy, n.info.default, 50);
+                const dv = hitsOf(m.fam, "chain", n.label, "default");
+                if (dv !== null) {
+                    const shared = isShared(m.fam, "chain", n.label, "default");
+                    T(dg, P.x + P.w - 10, dy + 4, hitsText(dv) + (shared ? " (shared)" : ""), "mono small hits" + (dv ? "" : " zero"), { "text-anchor": "end" });
+                }
             }
         }));
 
@@ -1093,6 +1149,11 @@
             }
             if (n.kind === "if") {
                 T(g, p.x, y0 + h + 12, ifLabel(n.info), "small muted", { "text-anchor": "middle" });
+            } else if ((n.kind === "chain" || n.kind === "hook") && !n.missing) {
+                const tv = hitsTotal(m.fam, n.kind === "chain" ? "chain" : "filter", n.label);
+                if (tv !== null) {
+                    T(g, p.x, y0 + h + 12, hitsText(tv), "small hits halo" + (tv ? "" : " zero"), { "text-anchor": "middle" });
+                }
             }
         });
         // Highlight by real ids: one hop along the merged edges, both copies.
@@ -1113,9 +1174,23 @@
     // ------------------------------------------------------------------
     const VERDICT = { open: "Open", limited: "Limited", replies: "Replies only", blocked: "Blocked", unknown: "Unknown" };
     let zoneCells = {};
+    let zoneHits = null; // {"<from>><to>": {deny, accept}} while the overlay is on
+    // Observed log hits in one zone cell: "<deny> dropped · <accept> accepted".
+    function zoneObs(z) {
+        const parts = [];
+        if (z.deny) {
+            parts.push(`${fmtHits(z.deny)} dropped`);
+        }
+        if (z.accept) {
+            parts.push(`${fmtHits(z.accept)} accepted`);
+        }
+        return parts.join(" · ");
+    }
     function viewZones(m) {
         const Z = m.F.zones;
         zoneCells = Z.cells;
+        const hm = famHits(m.fam);
+        zoneHits = hm ? hm.zones : null;
         const wrap = document.createElement("div");
         wrap.className = "zm-wrap";
         if (!MODEL.interfaces.length) {
@@ -1143,7 +1218,15 @@
                 const svc = c.services.slice(0, 3).map(x => esc(trunc(x, 22))).join("<br>") + (c.services.length > 3 ? `<br>+${c.services.length - 3} more` : "");
                 const exc = c.exceptions.length ? `<div class="ex">except ${esc(trunc(c.exceptions[0], 20))}${c.exceptions.length > 1 ? ` +${c.exceptions.length - 1}` : ""}</div>` : "";
                 const fast = c.fast_path ? `<div class="fast">⚡ offloaded (${esc(c.fast_path)})</div>` : "";
-                h += `<td class="v-${c.verdict}" data-cell="${esc(key)}" data-row="${esc(s)}" data-col="${esc(d)}" tabindex="0"><b>${VERDICT[c.verdict]}</b><div class="ch">${esc(c.chain || (c.via ? "" : "filter default"))}</div><div class="sv">${svc}</div>${exc}${fast}</td>`;
+                let obs = "";
+                if (zoneHits) {
+                    const z = zoneHits[key] || { deny: 0, accept: 0 };
+                    const odd = c.verdict === "blocked" && z.accept > 0;
+                    obs = z.deny || z.accept
+                        ? `<div class="obs${odd ? " obs-warn" : ""}"${odd ? ' title="Judged blocked, but Graylog logged accepted traffic here"' : ""}>${odd ? "⚠ " : ""}${esc(zoneObs(z))}</div>`
+                        : `<div class="obs muted">no logged hits</div>`;
+                }
+                h += `<td class="v-${c.verdict}" data-cell="${esc(key)}" data-row="${esc(s)}" data-col="${esc(d)}" tabindex="0"><b>${VERDICT[c.verdict]}</b><div class="ch">${esc(c.chain || (c.via ? "" : "filter default"))}</div><div class="sv">${svc}</div>${exc}${fast}${obs}</td>`;
             });
             h += "</tr>";
         });
@@ -1170,6 +1253,7 @@
             el: wrap, legend: [
                 ["box", "var(--ok)", "open: new connections allowed"], ["box", "var(--info)", "limited: only the listed services"],
                 ["box", "var(--muted)", "replies only: nothing new gets in"], ["box", "var(--danger)", "blocked"],
+                ...(zoneHits ? [["text", "", `bottom line: Graylog log hits in the last ${HITS.label} by each line's in / out interface; only rules and defaults with logging on are counted`]] : []),
                 ["text", "", Object.values(Z.networks || {}).some(n => n.length)
                     ? "worked out from the rules and each interface's connected subnets; an interface without a static address stands for everything not behind another one"
                     : "worked out from the rules; no interface addresses are recorded, so address and group limits count as “some traffic”"],
@@ -1190,14 +1274,36 @@
                 (bind[r.target] = bind[r.target] || new Set()).add(r.interface);
             }
         }));
+        // Hits mode: band width = Graylog log hits (logged rules only), split
+        // per interface by each line's IN= / OUT=. Otherwise: rule counts.
+        const HM = famHits(m.fam);
         Object.keys(bind).forEach(c => {
             const ch = m.nodes["chain:" + c].info;
             const live = ch.rules.filter(r => !r.disabled);
-            const total = live.length + 1;
-            bind[c].forEach(i => links.push({ a: "if:" + i, b: "chain:" + c, v: total / bind[c].size }));
             const per = {};
-            live.forEach(r => (per[r.action] = (per[r.action] || 0) + 1));
-            per[ch.default] = (per[ch.default] || 0) + 1;
+            if (HM) {
+                const perIf = HM.sankey[c] || {};
+                bind[c].forEach(i => {
+                    if (perIf[i]) {
+                        links.push({ a: "if:" + i, b: "chain:" + c, v: perIf[i] });
+                    }
+                });
+                live.forEach(r => {
+                    const v = hitsOf(m.fam, "chain", c, r.n);
+                    if (v) {
+                        per[r.action] = (per[r.action] || 0) + v;
+                    }
+                });
+                const dv = hitsOf(m.fam, "chain", c, "default");
+                if (dv) {
+                    per[ch.default] = (per[ch.default] || 0) + dv;
+                }
+            } else {
+                const total = live.length + 1;
+                bind[c].forEach(i => links.push({ a: "if:" + i, b: "chain:" + c, v: total / bind[c].size }));
+                live.forEach(r => (per[r.action] = (per[r.action] || 0) + 1));
+                per[ch.default] = (per[ch.default] || 0) + 1;
+            }
             Object.keys(per).forEach(a => links.push({ a: "chain:" + c, b: "verdict:" + a, v: per[a] }));
         });
         const offloads = new Set();
@@ -1206,7 +1312,8 @@
                 offloads.add(r.target);
             }
         }));
-        offloads.forEach(n => {
+        // Offloaded flows skip the chains and are never logged: rules mode only.
+        (HM ? [] : Array.from(offloads)).forEach(n => {
             const ifs = m.nodes["ft:" + n].info.interfaces.filter(i => m.nodes["if:" + i]);
             ifs.forEach(i => links.push({ a: "if:" + i, b: "ft:" + n, v: 1 }));
             if (ifs.length) {
@@ -1216,7 +1323,9 @@
         if (!links.length) {
             const p = document.createElement("p");
             p.className = "muted viz-empty";
-            p.textContent = "No filter rule jumps from an interface to a chain yet, so there is nothing to flow.";
+            p.textContent = HM
+                ? `No log hits in the last ${HITS.label} on chains a filter rule jumps to from an interface (only rules and defaults with logging on are counted).`
+                : "No filter rule jumps from an interface to a chain yet, so there is nothing to flow.";
             return { el: p, legend: [] };
         }
         const colOf = id => (id.startsWith("if:") ? 0 : id.startsWith("verdict:") ? 2 : 1);
@@ -1275,7 +1384,9 @@
             const label = ci === 2 && name === "offload" ? "fast path" : name;
             T(g, tx, p.y + p.h / 2 + 1, trunc(label, 22), ci === 1 ? "mono head halo" : "head halo", { "text-anchor": left ? "end" : "start" });
             let sub;
-            if (ci === 2) {
+            if (HM) {
+                sub = (ci === 0 ? ifLabel(m.nodes[id].info) + " · " : "") + hitsText(Math.round(val[id]));
+            } else if (ci === 2) {
                 sub = `${Math.round(val[id])} rule${Math.round(val[id]) === 1 ? "" : "s"}`;
             } else if (ci === 1) {
                 sub = id.startsWith("ft:") ? "flowtable" : `${m.nodes[id].info.rules.filter(r => !r.disabled).length} rules + default`;
@@ -1287,9 +1398,13 @@
         wireHighlight(svg, links.map(l => ({ a: l.a, b: l.b })), false);
         return {
             el: svg, svg: true, legend: [
-                ["box", "var(--ok)", "accept"], ["box", "var(--danger)", "drop"], ["box", "var(--warn)", "reject"], ["box", "var(--info)", "offloaded"],
+                ["box", "var(--ok)", "accept"], ["box", "var(--danger)", "drop"], ["box", "var(--warn)", "reject"],
+            ].concat(HM ? [
+                ["text", "", `band width = Graylog log hits in the last ${HITS.label}; only rules and defaults with logging on are counted, offloaded flows are not logged`],
+            ] : [
+                ["box", "var(--info)", "offloaded"],
                 ["text", "", "band width = number of rules (disabled ones left out), not traffic"],
-            ],
+            ]),
         };
     }
 
@@ -1303,13 +1418,21 @@
         const t = g.type.replace(/-group$/, "");
         return URLS.group + "#" + (t === "address" || t === "network" ? `${model.fam}-${t}` : t);
     }
-    function ruleRows(rules, chain) {
+    function ruleRows(rules, chain, name) {
+        const kind = chain ? "chain" : "filter";
+        const hitCell = n => {
+            const v = hitsOf(model.fam, kind, name, n);
+            return HITS ? `<td class="hits-cell">${v === null ? "" : `<span class="${v ? "" : "muted"}">${esc(hitsText(v))}</span>`}</td>` : "";
+        };
+        const dv = hitsOf(model.fam, kind, name, "default");
+        const defRow = HITS && dv !== null
+            ? `<tr><td class="n">def</td><td></td><td class="muted">default action${isShared(model.fam, kind, name, "default") ? " (prefix shared with another chain)" : ""}</td>${hitCell("default")}</tr>` : "";
         return `<table>${rules.map(r => {
             const detail = chain
                 ? [hint(r), r.src ? "from " + endpointText(r.src) : "", r.dst ? "to " + endpointText(r.dst) : ""].filter(Boolean).join(" ")
                 : `${r.target}${r.interface ? ` · ${r.direction === "outbound" ? "out" : "in"} ${r.interface}` : ""}`;
-            return `<tr><td class="n">${esc(r.n)}</td><td>${act(r.action)}</td><td>${esc(r.description || "")}${r.disabled ? ' <span class="muted">(disabled)</span>' : ""}${r.log ? ' <span class="muted">log</span>' : ""}<br><span class="muted mono">${esc(detail)}</span></td></tr>`;
-        }).join("")}</table>`;
+            return `<tr><td class="n">${esc(r.n)}</td><td>${act(r.action)}</td><td>${esc(r.description || "")}${r.disabled ? ' <span class="muted">(disabled)</span>' : ""}${r.log ? ' <span class="muted">log</span>' : ""}<br><span class="muted mono">${esc(detail)}</span></td>${hitCell(r.n)}</tr>`;
+        }).join("")}${defRow}</table>`;
     }
     function blank() {
         panel.innerHTML = `<div class="kind">Details</div><p class="muted">Hover anything to trace it. Click for details and a link to edit it.</p>`;
@@ -1339,7 +1462,7 @@
             h += `<div class="sec">Filter rules</div><ul>${rs.map(r => `<li>${esc(r.info.hook)} ${esc(r.info.n)} → <span class="mono">${esc(r.info.target)}</span>${r.info.disabled ? " (disabled)" : ""}</li>`).join("") || '<li class="muted">none</li>'}</ul>`;
             h += link(URLS.iface + "#if-" + (i.type || "unassigned"), "Open in Interfaces");
         } else if (n.kind === "hook") {
-            h = `<div class="kind">Filter</div><h3>${esc(n.label)}</h3><p class="muted">${esc(n.info.description || "")}</p><div>default ${act(n.info.default)}</div>${ruleRows(n.info.rules, false)}${link(URLS.filter + "#" + model.fam + n.label, "Open in Filters")}`;
+            h = `<div class="kind">Filter</div><h3>${esc(n.label)}</h3><p class="muted">${esc(n.info.description || "")}</p><div>default ${act(n.info.default)}</div>${ruleRows(n.info.rules, false, n.label)}${link(URLS.filter + "#" + model.fam + n.label, "Open in Filters")}`;
         } else if (n.kind === "rule") {
             const r = n.info;
             h = `<div class="kind">Filter rule</div><h3>${esc(r.hook)} ${esc(r.n)}</h3><p>${esc(r.description || "")}</p><p>${act(r.action)} <span class="mono">${esc(r.target)}</span>${r.interface ? ` for ${r.direction === "outbound" ? "outbound" : "inbound"} <span class="mono">${esc(r.interface)}</span>` : ""}</p>${r.disabled ? '<p class="muted">Disabled: pushed with <span class="mono">disable</span>, so it matches nothing.</p>' : ""}${link(URLS.filter + "#" + model.fam + r.hook, "Open in Filters")}`;
@@ -1357,12 +1480,17 @@
                 } else {
                     h += `<div class="sec">Reached from</div><ul>${c.jumped_by.map(j => `<li>${esc(j)}</li>`).join("")}</ul>`;
                 }
-                h += `<div class="sec">Rules</div>${ruleRows(c.rules, true)}${link(URLS.chain + "#" + model.fam + n.label, "Open in Chains")}`;
+                h += `<div class="sec">Rules</div>${ruleRows(c.rules, true, n.label)}${link(URLS.chain + "#" + model.fam + n.label, "Open in Chains")}`;
             }
         } else if (n.kind === "crule") {
             const r = n.info;
             h = `<div class="kind">Chain rule</div><h3><span class="mono">${esc(r.chain)}</span> ${esc(r.n)}</h3><p>${esc(r.description || "")}</p><p>${act(r.action)} <span class="mono">${esc(hint(r))}</span></p>`;
             h += `<p class="muted">from ${esc(endpointText(r.src))}${r.sport ? " port " + esc(endpointText(r.sport)) : ""}<br>to ${esc(endpointText(r.dst))}${r.dport ? " port " + esc(endpointText(r.dport)) : ""}</p>`;
+            const rv = hitsOf(model.fam, "chain", r.chain, r.n);
+            if (HITS) {
+                h += rv === null ? '<p class="muted">Logging is off for this rule, so Graylog has no count for it.</p>'
+                    : `<p><b>${esc(hitsText(rv))}</b> <span class="muted">in the last ${esc(HITS.label)}</span></p>`;
+            }
             h += (r.disabled ? '<p class="muted">Disabled.</p>' : "") + link(URLS.chain + "#" + model.fam + r.chain, "Open in Chains");
         } else if (n.kind === "group") {
             const g = n.info;
@@ -1413,6 +1541,15 @@
         }
         if (c.fast_path) {
             h += `<p class="muted">⚡ Established flows are offloaded to flowtable <span class="mono">${esc(c.fast_path)}</span>.</p>`;
+        }
+        if (zoneHits) {
+            const z = zoneHits[`${src}>${dst}`] || { deny: 0, accept: 0 };
+            h += `<div class="sec">Seen in Graylog (last ${esc(HITS.label)})</div>`;
+            h += z.deny || z.accept ? `<p>${esc(zoneObs(z))}</p>` : '<p class="muted">No logged hits.</p>';
+            if (c.verdict === "blocked" && z.accept) {
+                h += '<p class="viz-warn">⚠ Worked out as blocked, but logged rules accepted traffic here: a routed network, a rule outside FW-GUI, or an address assumption may be off.</p>';
+            }
+            h += '<p class="muted small">Only rules and default actions with logging on are counted.</p>';
         }
         h += `<div class="sec">How this was worked out</div><ol>${c.why.map(w => `<li>${esc(w)}</li>`).join("")}</ol>`;
         if (c.chain && model.nodes["chain:" + c.chain] && !model.nodes["chain:" + c.chain].missing) {
@@ -1652,6 +1789,58 @@
             blank();
         }
     });
+
+    // Log hits overlay: fetched when a window is picked, dropped on "Off".
+    // A slow or failing Graylog only affects the status line.
+    const hitsSel = document.getElementById("viz-hits");
+    const hitsStatus = document.getElementById("viz-hits-status");
+    function setHitsStatus(text, cls) {
+        if (hitsStatus) {
+            hitsStatus.textContent = text;
+            hitsStatus.className = "small " + (cls || "muted");
+        }
+    }
+    function loadHits() {
+        const range = hitsSel.value;
+        if (!range) {
+            HITS = null;
+            setHitsStatus("");
+            render();
+            return;
+        }
+        setHitsStatus("Loading log hits from Graylog…");
+        hitsSel.disabled = true;
+        fetch(`${root.dataset.urlHits}?range=${encodeURIComponent(range)}`, {
+            credentials: "same-origin",
+            headers: { Accept: "application/json" },
+        })
+            .then(resp => resp.json().then(data => ({ ok: resp.ok, data: data })))
+            .then(res => {
+                if (hitsSel.value !== range) {
+                    return;
+                }
+                if (!res.ok || res.data.error) {
+                    HITS = null;
+                    setHitsStatus(res.data.error || "Could not load log hits.", "viz-warn");
+                } else {
+                    HITS = res.data;
+                    setHitsStatus(`${fmtHits(HITS.total)} logged hits in the last ${HITS.label} · source ${HITS.source}` +
+                        (HITS.zones_note ? ` · ${HITS.zones_note}` : ""));
+                }
+                render();
+            })
+            .catch(() => {
+                HITS = null;
+                setHitsStatus("Could not load log hits (signed out, or the server did not answer).", "viz-warn");
+                render();
+            })
+            .finally(() => {
+                hitsSel.disabled = false;
+            });
+    }
+    if (hitsSel && root.dataset.urlHits) {
+        hitsSel.addEventListener("change", loadHits);
+    }
 
     const m = /^#(flow|map|zones|sankey)(?:-(ipv4|ipv6))?(?:~(.+))?$/.exec(location.hash);
     if (m) {

@@ -12,6 +12,12 @@ The FW-GUI project is not affiliated with VyOS in any way.  It is a wholly separ
 FW-GUI is developed and maintained by [@ibehren1](https://www.github.com/ibehren1).  
 Copyright © 2023-2026 Isaac Behrens. All rights reserved.
 
+## What's new in 4.4
+
+- **Firewall logs from Graylog.** Point a configuration at the Graylog instance your firewall sends syslog to, and the new **Deploy → Logs** page shows the hits on each rule and default action that has logging on, for example what is hitting a chain's default drop. It also shows the newest log lines, the top sources, destinations and ports, and anything the firewall logs that this configuration does not explain. FW-GUI reads only the raw syslog message, so no Graylog extractor or pipeline is needed. See [Firewall logs from Graylog](#firewall-logs-from-graylog).
+- **Log hits on Visualize.** With Graylog set up, a **Log hits** selector on the Visualize page adds real traffic to all four pictures. The rule sankey is sized by hits, the packet flow and reference map show hits per rule and chain, and the zone matrix shows the drops and accepts seen between each pair of interfaces.
+- **Add set commands to a configuration.** Paste `set firewall ...` commands into an existing configuration. They are applied the way VyOS would apply them, you preview the changes first, and the configuration is snapshotted before they are saved. See [Adding set commands to a configuration](#adding-set-commands-to-a-configuration).
+
 ## What's new in 4.3
 
 - **See your firewall as a picture.** The new **Visualize** page draws the selected configuration four ways:
@@ -42,6 +48,8 @@ The web-based FW-GUI allows the user to visually:
 - **Visualize** a configuration as a packet-flow diagram, a reference map, a zone matrix (who can talk to whom) or a rule sankey, and download it as SVG ([details](#visualizing-a-configuration))
 - Create and manage flowtables
 - Manage multiple firewall configurations: create, rename, import/export (JSON) and delete them on the **Configurations** page
+- **Add set commands** to an existing configuration, with a preview of the changes and a snapshot first ([details](#adding-set-commands-to-a-configuration))
+- See which rules your traffic actually hits, from the firewall's logs in **Graylog** ([details](#firewall-logs-from-graylog))
 - Create and compare (diff) snapshots of firewall configurations
 - Create, tag (with a note describing why it was taken), load and delete snapshots on the **Snapshots** page
 - Loading a snapshot automatically snapshots the working copy first (tagged "auto-snapshot before reloading snapshot"), so nothing is lost
@@ -124,6 +132,38 @@ What you get:
 - If the firewall's rules use `last-used`, the configuration is set to target the VyOS rolling release that supports it.
 
 The import always creates a **new** configuration; it never changes an existing one or the firewall. Only the firewall rules and interface names, descriptions and addresses are kept: the rest of the device configuration, including keys and password hashes, is discarded and never stored or logged. A good first step after importing is **View Diffs** on the push page, which should report no changes.
+
+## Adding set commands to a configuration
+
+**Configurations → Add set commands** applies `set firewall ...` commands to one of your existing configurations. They can come from another firewall (`show configuration commands | match firewall`), from documentation, or be typed by hand.
+
+- The commands are applied the way VyOS would apply them on top of the configuration. A setting is replaced, a group gains the value, and a partial line such as `set firewall ipv4 name WAN_IN rule 10 log` changes only that rule.
+- Rules, chains and groups the commands do not mention are left exactly as they are.
+- Firewall settings FW-GUI has no field for go to **Extra configuration**, as with the import. Interfaces named by new rules are added to the Interfaces page (names only).
+- Only `set firewall` lines are applied. Other lines (`set system ...`, `delete ...`) are listed as skipped.
+
+**Preview changes** shows what would be added and changed, and the exact set commands a push would gain or lose. Nothing is saved until you click **Apply**. Apply first takes a snapshot of the configuration (tagged "before set import"), so you can undo the change from **Snapshots**. If the configuration was edited after the preview, Apply refuses and asks you to review again.
+
+## Firewall logs from Graylog
+
+If your VyOS firewall sends its syslog to [Graylog](https://graylog.org/), FW-GUI can show what its logged rules are matching.
+
+1. In Chains and Filters, turn on logging for the rules and default actions you care about (for example a chain's default drop), and push.
+2. Open **Deploy → Logs → Graylog settings** and enter:
+   - the Graylog URL and an access token for a user that can search the firewall's messages;
+   - the firewall's syslog source (normally its VyOS host-name). **Test connection** lists the sources sending firewall logs.
+   - The TLS check: verify, use a custom CA, or skip it for a self-signed certificate.
+
+   Settings are per configuration. The token is stored encrypted and never shown again.
+3. **Deploy → Logs** then shows, for a window from 15 minutes to 7 days:
+   - the hits on each logged rule and default action;
+   - the newest 1000 log lines, mapped back to their rule;
+   - the top sources, destinations and ports;
+   - log prefixes the firewall writes that this configuration does not explain.
+
+   You can filter by action, rule or chain, source and destination IP, and port. Each chain and filter also has a **Logs** button.
+
+FW-GUI reads only each message's text, timestamp and source, so a plain syslog input is enough: no extractor or pipeline is needed. Graylog 5.x to 7.x is supported. On the **Visualize** page, the **Log hits** selector adds the same counts to the pictures.
 
 ## Visualizing a configuration
 

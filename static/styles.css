@@ -1515,6 +1515,29 @@ legend { padding: 0 6px; margin-left: -6px; }
 .zm .v-blocked b { color: var(--danger); }
 .zm .v-unknown b { color: var(--warn); }
 
+/* Visualize log hits overlay (Graylog): hit labels and zone cell lines. */
+.viz text.hits { fill: var(--accent); font-weight: 600; }
+.viz text.hits.zero { fill: var(--muted); font-weight: 400; }
+.viz-hits { height: 26px; width: auto; margin-left: 4px; }
+.zm td .obs { margin-top: 4px; font-size: 0.82em; font-family: var(--mono); color: var(--text); }
+.zm td .obs.muted { color: var(--muted); }
+.zm td .obs.obs-warn { color: var(--warn); font-weight: 600; }
+.viz-panel td.hits-cell { text-align: right; white-space: nowrap; font-family: var(--mono); font-size: 0.9em; }
+
+/* Add set commands preview (templates/set_merge_preview.html). */
+.set-merge-diff { margin: 0; padding: 10px 12px; max-height: 480px; overflow: auto; background: var(--input-bg); border: 1px solid var(--line); border-radius: var(--r); font-size: 0.88em; line-height: 1.55; white-space: pre-wrap; }
+.set-merge-diff .add { color: var(--ok); }
+.set-merge-diff .del { color: var(--danger); }
+
+/* Logs page (templates/logs.html): filter bar and the log line table. */
+.logs-filter-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 12px; }
+.logs-filter-row .field { display: flex; flex-direction: column; gap: 4px; min-width: 140px; }
+.logs-filter-row .form-input, .logs-filter-row .form-select { width: 100%; }
+.logs-filter-row .logs-port { min-width: 80px; width: 90px; }
+.logs-filter-actions { display: flex; gap: 8px; margin-left: auto; }
+.logs-top { margin-bottom: 14px; }
+.logs-lines td { vertical-align: top; }
+
 @media print {
     .topbar, .nav, .foot, .viz-tabs, .viz-bar, .viz-panel, .page-actions { display: none !important; }
     .shell { display: block; }

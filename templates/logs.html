@@ -1,0 +1,177 @@
+{% extends "basic_page.html" %}
+{% import "_macros.html" as ui %}
+
+{#- One chain/filter element: "chain wan_in · rule 10" / "input filter · default". -#}
+{% macro element_label(e) -%}
+{{ ui.ip_tag(e.family) }}
+<a class="mono" href="{{ url_for('chain_view' if e.kind == 'chain' else 'filter_view', _anchor=e.anchor) }}" title="Open in {{ 'Chains' if e.kind == 'chain' else 'Filters' }}">{{ e.name }}</a>{% if e.kind == "filter" %} <span class="muted">filter</span>{% endif %}
+&middot; {% if e.rule == "default" %}<span class="default-mark">default</span>{% else %}rule <span class="mono">{{ e.rule }}</span>{% endif %}
+{%- endmacro %}
+
+{#- Link to this page with some parameters changed. -#}
+{% macro logs_url(params, changes) -%}
+{%- set merged = dict(params, **changes) -%}
+{{ url_for('logs', **merged) }}
+{%- endmacro %}
+
+{% block body %}
+<div class="page-head">
+    <h2 class="section-title">Logs</h2>
+    <div class="page-actions"><a class="btn btn-sm" href="{{ url_for('graylog_settings') }}">Graylog settings</a></div>
+</div>
+<p class="section-description">
+    Firewall log lines from Graylog for <span class="mono">{{ firewall_name }}</span>{% if source %}, syslog source <span class="mono">{{ source }}</span>{% endif %}.
+    Only rules and default actions with logging on appear. Hit counts cover the whole time window; the message table is a sample of the newest lines.
+</p>
+
+{{ ui.flash_messages() }}
+
+{% if not settings.configured %}
+<div class="empty-state">
+    <p>Graylog is not set up for this configuration.</p>
+    <a class="btn btn-primary" href="{{ url_for('graylog_settings') }}">Set up Graylog</a>
+</div>
+{% elif not source %}
+<div class="alert alert-warning">No syslog source: set one on the <a href="{{ url_for('graylog_settings') }}">Graylog settings</a> page (this configuration has no SSH hostname to default to).</div>
+{% else %}
+
+{% for warning in warnings %}<div class="alert alert-warning">{{ warning }}</div>{% endfor %}
+
+<form method="get" action="{{ url_for('logs') }}" class="block logs-filter">
+    <div class="block-body logs-filter-row">
+        <label class="field"><span class="field-label">Window</span>
+            <select name="range" class="form-select">
+                {% for key, (label, seconds) in ranges.items() %}<option value="{{ key }}" {% if params.range == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+        </label>
+        <label class="field"><span class="field-label">Actions</span>
+            <select name="actions" class="form-select">
+                {% for key, label in [("deny", "Drop / reject"), ("accept", "Accept"), ("all", "All logged")] %}<option value="{{ key }}" {% if params.actions == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+        </label>
+        <label class="field"><span class="field-label">Rule</span>
+            <select name="element" class="form-select">
+                <option value="">All matching rules</option>
+                {% if view %}{% for key, label in view.groups %}
+                <option value="{{ key }}" {% if params.element == key %}selected{% endif %}>{{ label }} &middot; all logged rules</option>
+                {% endfor %}{% for e in view.elements if e.logged %}
+                <option value="{{ e.key }}" {% if params.element == e.key %}selected{% endif %}>{{ e.family }} {{ e.name }}{{ " filter" if e.kind == "filter" }} &middot; {{ e.rule }} ({{ e.action }})</option>
+                {% endfor %}{% endif %}
+            </select>
+        </label>
+        <label class="field"><span class="field-label">Source IP</span><input class="form-input" name="src" value="{{ params.src }}" placeholder="any"></label>
+        <label class="field"><span class="field-label">Destination IP</span><input class="form-input" name="dst" value="{{ params.dst }}" placeholder="any"></label>
+        <label class="field logs-port"><span class="field-label">Port</span><input class="form-input" name="port" value="{{ params.port }}" placeholder="any" inputmode="numeric"></label>
+        <div class="logs-filter-actions">
+            <button type="submit" class="btn btn-primary">Apply</button>
+            <a class="btn" href="{{ url_for('logs') }}">Reset</a>
+        </div>
+    </div>
+</form>
+
+{% if error %}
+<div class="alert alert-danger">{{ error }}</div>
+{% elif view %}
+{%- set hit_rules = view.summary|selectattr("hits")|list -%}
+{%- set max_hits = (view.summary|map(attribute="hits")|max) if view.summary else 0 -%}
+<div class="op-stats">
+    <div class="op-stat op-stat-danger"><b>{{ "{:,}".format(view.total) }}</b><span>log lines in {{ view.range_label }}</span></div>
+    <div class="op-stat"><b>{{ hit_rules|length }} / {{ view.summary|length }}</b><span>logged rules hit</span></div>
+    <div class="op-stat"><b>{{ view.rows|length }}</b><span>sampled lines</span></div>
+    {% if view.unknown %}<div class="op-stat op-stat-warn"><b>{{ view.unknown|length }}</b><span>prefixes not in this config</span></div>{% endif %}
+</div>
+
+{% if not view.logged_total %}
+<div class="alert alert-warning">No rule or default action in this configuration has logging on. Turn on logging in <a href="{{ url_for('chain_view') }}">Chains</a> or <a href="{{ url_for('filter_view') }}">Filters</a>, then push.</div>
+{% elif not view.summary %}
+<div class="alert alert-warning">No logged rule matches this filter.</div>
+{% endif %}
+
+{% if view.summary %}
+<section class="block">
+    <div class="block-head"><div class="block-title"><h3>Hits per rule</h3><span class="meta">{{ view.range_label }}</span></div></div>
+    <div class="table-scroll">
+        <table class="grid op-grid">
+            <thead><tr><th>Rule</th><th>Description</th><th>Action</th><th class="r">Hits</th><th class="r">Share</th><th>Log prefix</th><th></th></tr></thead>
+            <tbody>
+                {% for s in view.summary %}
+                <tr class="{{ 'op-zero' if not s.hits }}">
+                    <td>{% for e in s.elements %}<div>{{ element_label(e) }}</div>{% endfor %}</td>
+                    <td class="desc">{% for e in s.elements %}<div>{% if e.rule == "default" %}<span class="muted">Default action</span>{% elif e.description %}{{ e.description }}{% else %}<span class="muted">&mdash;</span>{% endif %}{% if e.disabled %} <span class="pill pill-off">disabled</span>{% endif %}</div>{% endfor %}</td>
+                    <td>{% for e in s.elements %}<div><span class="act act-{{ e.action }}">{{ e.action }}</span></div>{% endfor %}</td>
+                    <td class="r op-hit"><span class="mono">{{ "{:,}".format(s.hits) }}</span><span class="op-bar"><i style="width: {{ (100 * s.hits / max_hits)|round(1) if max_hits else 0 }}%"></i></span></td>
+                    <td class="r muted small">{{ "%.1f%%"|format(100 * s.hits / view.total) if view.total else "–" }}</td>
+                    <td class="mono small">{{ s.prefix }}{% if s.ambiguous %} <span class="pill pill-warn" title="VyOS cuts the chain name in default-action prefixes to 19 characters with the hook, so these defaults log identically and their hits are combined">shared</span>{% endif %}</td>
+                    <td class="row-actions">{% if s.elements|length == 1 and s.hits %}<a class="btn btn-sm" href="{{ logs_url(params, {'element': s.elements[0].key}) }}">Lines</a>{% endif %}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
+
+{% if view.rows %}
+<div class="block-grid logs-top">
+    {% for title, key, items in [("Top sources", "src", view.top.sources), ("Top destinations", "dst", view.top.destinations), ("Top destination ports", "port", view.top.ports)] %}
+    <section class="block">
+        <div class="block-head"><div class="block-title"><h3>{{ title }}</h3><span class="meta">in sample</span></div></div>
+        <table class="grid">
+            <tbody>
+                {% for value, count in items %}
+                {%- set filter_value = value.split("/")[1] if key == "port" else value -%}
+                <tr><td class="mono"><a href="{{ logs_url(params, {key: filter_value}) }}" title="Filter on this">{{ value }}</a></td><td class="r mono">{{ count }}</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </section>
+    {% endfor %}
+</div>
+
+<section class="block">
+    <div class="block-head">
+        <div class="block-title"><h3>Log lines</h3>
+            <span class="meta">{% if view.capped %}newest <b>{{ view.rows|length }}</b> of <b>{{ "{:,}".format(view.sample_total) }}</b>{% else %}<b>{{ view.rows|length }}</b> line{{ "" if view.rows|length == 1 else "s" }}{% endif %}</span>
+        </div>
+    </div>
+    <div class="table-scroll">
+        <table class="grid op-grid logs-lines">
+            <thead><tr><th>Time</th><th>Rule</th><th>Action</th><th>In &rarr; out</th><th>Source</th><th>Destination</th><th>Proto</th><th class="r">Len</th></tr></thead>
+            <tbody>
+                {% for r in view.rows %}
+                {%- set e = r.elements[0] -%}
+                <tr>
+                    <td class="mono nowrap"><time datetime="{{ r.timestamp }}" data-local-time>{{ r.timestamp }}</time></td>
+                    <td class="nowrap">{{ ui.ip_tag(e.family) }} <span class="mono">{{ e.name }}</span> &middot; {{ e.rule }}{% if r.elements|length > 1 %} <span class="pill pill-warn" title="{{ r.prefix }} is shared by {{ r.elements|length }} default actions">shared</span>{% endif %}</td>
+                    <td><span class="act act-{{ e.action }}">{{ e.action }}</span></td>
+                    <td class="mono nowrap">{{ r.in or "–" }} &rarr; {{ r.out or "local" }}</td>
+                    <td class="mono">{{ r.src }}{% if r.sport %}<span class="muted">:{{ r.sport }}</span>{% endif %}</td>
+                    <td class="mono">{{ r.dst }}{% if r.dport %}<span class="muted">:</span>{{ r.dport }}{% endif %}</td>
+                    <td class="mono nowrap">{{ r.proto }}{% if r.icmp %} <span class="muted">{{ r.icmp }}</span>{% endif %}{% if r.flags %} <span class="muted small">{{ r.flags }}</span>{% endif %}</td>
+                    <td class="r mono muted">{{ r.len }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% elif view.summary %}
+<div class="empty-state"><p>No log lines for these rules in the last {{ view.range_label }}.</p></div>
+{% endif %}
+
+{% if view.unknown %}
+<section class="block">
+    <div class="block-head"><div class="block-title"><h3>Logged by the firewall, not by this configuration</h3><span class="meta">sample of up to 200 lines</span></div></div>
+    <div class="block-body">
+        <p class="field-description">These prefixes come from rules this configuration does not log: logging is off for them in FW-GUI, they were deleted, or they were configured outside FW-GUI. Push the configuration to bring the firewall in line.</p>
+        <table class="grid">
+            <thead><tr><th>Log prefix</th><th class="r">Lines in sample</th></tr></thead>
+            <tbody>{% for prefix, count in view.unknown %}<tr><td class="mono">{{ prefix }}</td><td class="r mono">{{ count }}</td></tr>{% endfor %}</tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
+{% endif %}
+{% endif %}
+<script src="{{ url_for('static', filename='graylog.js', v=ASSET_VERSION) }}"></script>
+{% endblock body %}

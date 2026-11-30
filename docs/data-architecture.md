@@ -239,11 +239,50 @@ custom type `type_label` / `type_color`, and `addresses` (CIDR strings and the
 display only, never pushed), `system`
 (`{hostname, port}`, plus `host_key` `{host, type, key, pinned}` once the
 device's SSH host key is pinned — on the first connection, or by the config
-import — and optional `vyos_release` `{rolling, milestone, last_used_all}`,
-absent meaning stable), `origin` (`quick_start` or `import`, only on configs
+import — optional `vyos_release` `{rolling, milestone, last_used_all}`,
+absent meaning stable, and optional `graylog` `{url, token_enc, source, tls,
+ca_pem}` for the Logs page (see below)), `origin` (`quick_start` or `import`, only on configs
 created that way), and on snapshot docs
 `firewall`/`snapshot`/`tag`. Under each `ipv4`/`ipv6`: `groups`, `chains`,
 `filters` (identical shape for both IP versions).
+
+**Graylog settings** (`system.graylog`, as of 4.4.3; `package/graylog_settings.py`).
+`url` is the Graylog base URL (http/https only, no credentials, query or
+fragment). `token_enc` is the access token, Fernet-encrypted with a key derived
+from APP_SECRET_KEY under its own context string, so it is not the session-secret
+key. It is never logged or rendered back, and it is unreadable after an
+APP_SECRET_KEY change, which makes the user enter it again. `source` is the
+syslog `source` to match; blank means the config's SSH hostname. `tls` is
+`verify`, `insecure` or `ca`, and `ca_pem` holds the PEM bundle for `ca`.
+Display only, like `host_key`: never rendered into the pushed config. Backups,
+snapshots and exports carry the ciphertext only, and the import never writes
+it.
+
+The Logs page reads only core Graylog fields (`timestamp`, `source`,
+`message`), so no extractor is needed. It maps each line back to the config
+by log prefix, rebuilt the way vyos-1x writes it:
+
+- rule: `{family}-{hook}-{name}-{rule}-{A}`;
+- default action: `{family}-{(hook + "-" + name)[:19]}-default-{A}`.
+
+`hook` is `NAM` for a named chain, or `INP` / `FWD` / `OUT` for a filter (with
+name `filter`), and `A` is the action's first letter. Counts and samples come
+from `POST /api/views/search/sync` (count pivots, and a `messages` search type
+sorted newest first).
+
+The Visualize overlay (as of 4.4.9, `graylog_logs.visualize_hits`, served as
+`/visualize/hits.json` and fetched only when the user picks a window) counts
+exactly as well:
+
+- per logged element;
+- per chain and the interface a filter rule jumps to it from: chain prefixes
+  AND `IN=<if>` for an inbound jump, `OUT=<if>` for an outbound one;
+- per zone matrix cell, split into drop/reject vs accept: `IN=<a> OUT=<b>`.
+  To the router, `IN=<a> OUT= MAC` or `IN=<a> OUT= SRC` (no link layer
+  header, e.g. WireGuard); from it, `IN= OUT=<b>`. Not fetched when the config
+  has more than 16 interfaces.
+
+Nothing from the overlay is stored.
 
 **Chain rule** (keyed by id directly under the chain; a full match/action rule):
 
@@ -962,7 +1001,7 @@ and swallows every failure.
 
 - **deployment:** `type` (`docker` / `kubernetes` / `source`), CPU `arch`, `python` version, `mongodb` server major.minor
 - **size:** accounts, firewall configurations, and rules (chain and filter `rule-order` entries in working copies; snapshots excluded), each bucketed `0` / `1` / `2-5` / `6-20` / `21-100` / `101+`. Never an exact count.
-- **features:** yes/no for: light theme in use, quick start used (`origin: quick_start`), flowtables, interface types, scheduled backup, S3 backup, stored SSH keys, registration open, VyOS rolling release targeted by any configuration (`system.vyos_release.rolling`; as of 4.1.7), a configuration imported from a running firewall (`origin: import`; as of 4.2.4)
+- **features:** yes/no for: light theme in use, quick start used (`origin: quick_start`), flowtables, interface types, scheduled backup, S3 backup, stored SSH keys, registration open, VyOS rolling release targeted by any configuration (`system.vyos_release.rolling`; as of 4.1.7), a configuration imported from a running firewall (`origin: import`; as of 4.2.4), Graylog set up on any configuration (`system.graylog.url`; as of 4.4.7; only the URL's presence is read, never the token)
 
 **Never sent:** usernames, emails, configuration or rule contents, names of chains/groups/interfaces, addresses, hostnames, credentials or keys. Each collector is isolated, and its MongoDB reads time-bounded, so one that fails reports `null` and the rest still go out.
 

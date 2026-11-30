@@ -72,7 +72,7 @@ def test_collect_usage(db):
     assert features == {
         "light_theme": True, "quick_start": True, "flowtables": True,
         "interface_types": True, "scheduled_backup": True, "s3_backup": False,
-        "ssh_keys": False, "registration_open": False, "rolling_release": False,
+        "ssh_keys": False, "registration_open": False, "rolling_release": False, "graylog": False,
         "config_import": False,
     }
 
@@ -164,3 +164,19 @@ def test_full_payload_survives_collector_crash(basics):
     with patch("package.telemetry_collect.collect_deployment", side_effect=RuntimeError("x")):
         payload = build_instance_payload("startup")
     assert payload["instance_id"] == "uuid-1" and "deployment" not in payload
+
+
+def test_collect_usage_graylog(db):
+    db["bob"].update_one(
+        {"_id": "lab"},
+        {"$set": {"system": {"graylog": {"url": "https://g.example.com", "token_enc": "x"}}}},
+    )
+    assert telemetry_collect.collect_usage()[1]["graylog"] is True
+
+
+def test_graylog_ignores_snapshots_and_never_reads_the_token(db):
+    db["bob"].insert_one({"firewall": "lab", "snapshot": "s1",
+                          "system": {"graylog": {"url": "https://g.example.com"}}})
+    assert telemetry_collect.collect_usage()[1]["graylog"] is False
+    assert "system.graylog.token_enc" not in telemetry_collect._CONFIG_PROJECTION
+    assert telemetry_collect._CONFIG_PROJECTION["system.graylog.url"] == 1

@@ -13,3 +13,6 @@ CODE_REVIEW_TODO.md
 flask-modernization
 MODERNIZATION_SUMMARY.md
 BUG_REPORT.md
+
+# Local Graylog API token used for lab testing; a secret, never commit it.
+graylog_token

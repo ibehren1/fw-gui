@@ -30,6 +30,7 @@
                 <span class="meta">{{ chain_list|length }} rule{{ "" if chain_list|length == 1 else "s" }}</span>
             </div>
             <div class="block-actions">
+                {% if graylog_on %}<a href="{{ url_for('logs', element=ip_version ~ ':chain:' ~ key, range='1h') }}" class="btn btn-sm" title="Graylog log lines for chain {{ key }}'s logged rules and default action">Logs</a>{% endif %}
                 <a href="{{ url_for('chain_add', fw_chain=ip_version ~ ',' ~ key) }}" class="btn btn-sm" title="Edit chain {{ key }}: description, default action, logging">Edit chain</a>
                 <form action="/chain_rules_resequence" method="post" class="resequence-form">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

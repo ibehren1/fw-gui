@@ -109,6 +109,7 @@ _CONFIG_PROJECTION = {
     "interfaces": 1,
     "origin": 1,
     "system.vyos_release.rolling": 1,
+    "system.graylog.url": 1,
 }
 
 
@@ -126,7 +127,8 @@ def _scan_configs():
     """One pass over the configurations for everything telemetry counts."""
     totals = {"configs": 0, "rules": 0, "flowtables": False,
               "interface_types": False, "quick_start": False,
-              "config_import": False, "rolling_release": False}
+              "config_import": False, "rolling_release": False,
+              "graylog": False}
     for config in _current_configs():
         totals["configs"] += 1
         for ip_version in ("ipv4", "ipv6"):
@@ -145,6 +147,8 @@ def _scan_configs():
             totals["config_import"] = True
         if ((config.get("system") or {}).get("vyos_release") or {}).get("rolling"):
             totals["rolling_release"] = True
+        if ((config.get("system") or {}).get("graylog") or {}).get("url"):
+            totals["graylog"] = True
     return totals
 
 
@@ -197,6 +201,7 @@ def collect_usage():
         "flowtables": scan.get("flowtables"),
         "interface_types": scan.get("interface_types"),
         "rolling_release": scan.get("rolling_release"),
+        "graylog": scan.get("graylog"),
         "scheduled_backup": _safe(_scheduled_backup_on),
         "s3_backup": bool(os.environ.get("BUCKET_NAME")),
         "ssh_keys": _safe(_ssh_keys_stored),

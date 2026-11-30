@@ -33,6 +33,7 @@ from io import BytesIO
 
 import base64
 import hashlib
+import json
 from functools import wraps
 from urllib.parse import urlsplit
 
@@ -43,6 +44,7 @@ from dotenv import load_dotenv
 from flask import (
     Flask,
     flash,
+    jsonify,
     redirect,
     render_template,
     request,
@@ -112,6 +114,7 @@ from package.data_file_functions import (
     write_user_data_file,
 )
 from package.diff_functions import process_diff
+from package.set_merge import SetMergeError, merge_set_commands
 from package.filter_functions import (
     add_filter_rule_to_data,
     add_filter_to_data,
@@ -147,6 +150,24 @@ from package.config_import import (
     ConfigImportError,
     import_config,
     interface_addresses_from_output,
+)
+from package.graylog_client import GraylogError
+from package.graylog_logs import (
+    DEFAULT_RANGE,
+    RANGES,
+    config_elements,
+    parse_params,
+    run_query,
+    visualize_hits,
+)
+from package.graylog_settings import (
+    clear_session_settings,
+    client_for,
+    effective_source,
+    get_settings,
+    read_session_config,
+    save_session_settings,
+    session_graylog_configured,
 )
 from package.host_key_store import (
     HostKeyMismatch,
@@ -1613,6 +1634,7 @@ def chain_view():
         snapshot_list=snapshot_list,
         firewall_name=session["firewall_name"],
         username=session["username"],
+        graylog_on=session_graylog_configured(session),
         **session_release_context(session),
     )
 
@@ -1914,6 +1936,7 @@ def filter_view():
         interface_list=list_interfaces(session),
         firewall_name=session["firewall_name"],
         username=session["username"],
+        graylog_on=session_graylog_configured(session),
         **session_release_context(session),
     )
 
@@ -1935,6 +1958,8 @@ def visualize():
     return render_template(
         "visualize.html",
         model=visualize_model(session),
+        graylog_on=session_graylog_configured(session),
+        hit_ranges=RANGES,
         file_list=list_user_files(session),
         snapshot_list=list_snapshots(session),
         firewall_name=session["firewall_name"],
@@ -2022,6 +2047,118 @@ def configuration_release():
         firewall_name=session["firewall_name"],
         username=session["username"],
     )
+
+
+@app.route("/graylog_settings", methods=["GET", "POST"])
+@login_required
+@requires_firewall
+def graylog_settings():
+    """
+    Graylog connection for the selected config (package/graylog_settings.py).
+
+    POST ``action``: ``save`` stores URL / token / source / TLS on the config
+    document (token encrypted, blank keeps the stored one); ``test`` checks
+    the stored settings and lists the syslog sources sending VyOS firewall
+    lines; ``clear`` removes the settings and token.
+    """
+    test = None
+    if request.method == "POST":
+        action = request.form.get("action", "save")
+        if action == "clear":
+            clear_session_settings(session)
+            flash("Graylog settings removed.", "success")
+            return redirect(url_for("graylog_settings"))
+        if action == "save":
+            error = save_session_settings(session, request.form, app.secret_key)
+            if error:
+                flash(error, "danger")
+            else:
+                flash("Graylog settings saved.", "success")
+            return redirect(url_for("graylog_settings"))
+        if action == "test":
+            try:
+                graylog = client_for(read_session_config(session), app.secret_key)
+                test = {"version": graylog.server_version(), "sources": graylog.sources()}
+            except GraylogError as error:
+                test = {"error": str(error)}
+
+    user_data = read_session_config(session)
+    return render_template(
+        "graylog_settings.html",
+        settings=get_settings(user_data),
+        source=effective_source(user_data),
+        test=test,
+        file_list=list_user_files(session),
+        snapshot_list=list_snapshots(session),
+        firewall_name=session["firewall_name"],
+        username=session["username"],
+    )
+
+
+@app.route("/logs")
+@login_required
+@requires_firewall
+def logs():
+    """
+    Firewall log hits from Graylog for the selected config.
+
+    Query string: ``range``, ``actions`` (deny / accept / all), ``element``
+    (one rule, e.g. ``ipv4:chain:wan_in:default``), ``src``, ``dst``,
+    ``port``. Hits per chain/filter rule come from Graylog counts over the
+    whole window; the message table is the newest 1000 lines. See
+    package/graylog_logs.py. Read-only.
+    """
+    user_data = read_session_config(session)
+    settings = get_settings(user_data)
+    source = effective_source(user_data)
+    view, error, warnings = None, None, []
+    params = None
+    if settings["configured"] and source:
+        params, warnings = parse_params(request.args, config_elements(user_data))
+        try:
+            view = run_query(client_for(user_data, app.secret_key), user_data, source, params)
+        except GraylogError as exc:
+            error = str(exc)
+    return render_template(
+        "logs.html",
+        settings=settings,
+        source=source,
+        view=view,
+        params=params,
+        error=error,
+        warnings=warnings,
+        ranges=RANGES,
+        file_list=list_user_files(session),
+        snapshot_list=list_snapshots(session),
+        firewall_name=session["firewall_name"],
+        username=session["username"],
+    )
+
+
+@app.route("/visualize/hits.json")
+@login_required
+@requires_firewall
+def visualize_hits_json():
+    """
+    Graylog hit counts for the Visualize overlay (graylog_logs.visualize_hits).
+
+    Query string: ``range`` (a Logs page window key, default 1h). Fetched by
+    static/visualize.js on demand, so a slow or unreachable Graylog never
+    holds up the picture. Errors come back as ``{"error": message}`` with
+    HTTP 502 (Graylog failed) or 409 (not set up).
+    """
+    user_data = read_session_config(session)
+    source = effective_source(user_data)
+    if not get_settings(user_data)["configured"] or not source:
+        return jsonify(error="Graylog is not set up for this configuration."), 409
+    range_key = request.args.get("range") or DEFAULT_RANGE
+    if range_key not in RANGES:
+        range_key = DEFAULT_RANGE
+    try:
+        hits = visualize_hits(client_for(user_data, app.secret_key), user_data, source, range_key)
+    except GraylogError as exc:
+        return jsonify(error=str(exc)), 502
+    return jsonify(hits)
 
 
 @app.route("/configuration_hostname_add", methods=["GET", "POST"])
@@ -2886,6 +3023,114 @@ def import_firewall_config():
         firewall_name=name,
         username=session["username"],
     )
+
+
+def _set_merge_input(form, files):
+    """(target config name, pasted text) for the set-command merge, or raises."""
+    target = form.get("target", "").strip()
+    if target not in list_user_files(session):
+        raise SetMergeError("Choose one of your configurations.")
+    upload = files.get("set_file")
+    if upload and upload.filename:
+        data = upload.read(MAX_IMPORT_BYTES + 1)
+    else:
+        data = form.get("set_commands", "").encode("utf-8")
+    if len(data) > MAX_IMPORT_BYTES:
+        raise SetMergeError("The commands are too large to import.")
+    if not data.strip():
+        raise SetMergeError("Paste or choose a file of set firewall commands.")
+    return target, data.decode("utf-8", errors="replace")
+
+
+def _config_digest(user_data):
+    """Fingerprint of a stored config, to spot a change between preview and apply."""
+    blob = json.dumps(user_data, sort_keys=True, default=str).encode("utf-8")
+    return hashlib.sha256(blob).hexdigest()
+
+
+@app.route("/set_commands_preview", methods=["POST"])
+@login_required
+def set_commands_preview():
+    """
+    Preview merging pasted `set firewall` commands into an existing config.
+
+    Nothing is written: the page shows what the merge adds and changes
+    (package/set_merge.py), with Apply / Cancel. Apply re-runs the merge.
+    """
+    request.max_form_memory_size = MAX_IMPORT_BYTES + 64 * 1024
+    back = redirect(url_for("configurations", _anchor="set-import"))
+    try:
+        target, text = _set_merge_input(request.form, request.files)
+        user_data = read_user_data_file(f"{session['data_dir']}/{target}")
+        merged, report = merge_set_commands(user_data, text)
+    except SetMergeError as e:
+        flash(str(e), "danger")
+        return back
+    return render_template(
+        "set_merge_preview.html",
+        report=report,
+        target=target,
+        commands=text,
+        digest=_config_digest(user_data),
+        nothing=not report["lines_added"] and not report["lines_removed"],
+        file_list=list_user_files(session),
+        firewall_name=session.get("firewall_name"),
+        username=session["username"],
+    )
+
+
+@app.route("/set_commands_apply", methods=["POST"])
+@login_required
+def set_commands_apply():
+    """
+    Apply a previewed set-command merge: snapshot the config, then write it.
+
+    The merge is computed again from the stored config; if that config
+    changed since the preview, nothing is written and the user is sent back
+    to review the new result.
+    """
+    request.max_form_memory_size = MAX_IMPORT_BYTES + 64 * 1024
+    back = redirect(url_for("configurations", _anchor="set-import"))
+    try:
+        target = request.form.get("target", "").strip()
+        if target not in list_user_files(session):
+            raise SetMergeError("Choose one of your configurations.")
+        text = request.form.get("set_commands", "")
+        filename = f"{session['data_dir']}/{target}"
+        user_data = read_user_data_file(filename)
+        if request.form.get("digest") != _config_digest(user_data):
+            raise SetMergeError(
+                f"{target} changed since the preview. Paste the commands again to review the new result."
+            )
+        merged, report = merge_set_commands(user_data, text)
+    except SetMergeError as e:
+        flash(str(e), "danger")
+        return back
+    if not report["lines_added"] and not report["lines_removed"]:
+        flash(f"Nothing to change in {target}.", "warning")
+        return back
+
+    snapshot = create_snapshot(filename, "before set import")
+    write_user_data_file(filename, merged)
+    logging.info(
+        f"Merged {report['applied']} set commands into <{target}>: "
+        f"+{len(report['lines_added'])} -{len(report['lines_removed'])} lines"
+    )
+
+    # Select it, as the JSON import does.
+    if session.get("firewall_name") != target:
+        session["firewall_name"] = target
+        session["hostname"], session["port"] = get_system_name(session)
+        # B105 -- Intentional hardcoding of password to ""
+        session["ssh_user"] = ""
+        session["ssh_pass"] = ""  # nosec
+        session["ssh_keyname"] = ""
+    flash(
+        f"Added the set commands to {target}"
+        + (f"; the previous version is snapshot {snapshot}." if snapshot else "."),
+        "success",
+    )
+    return redirect(url_for("display_config"))
 
 
 @app.route("/upload_json", methods=["POST"])

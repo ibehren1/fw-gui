@@ -17,7 +17,8 @@
      data-url-filter="{{ url_for('filter_view') }}"
      data-url-group="{{ url_for('group_view') }}"
      data-url-interface="{{ url_for('interface_view') }}"
-     data-url-flowtable="{{ url_for('flowtable_view') }}">
+     data-url-flowtable="{{ url_for('flowtable_view') }}"{% if graylog_on %}
+     data-url-hits="{{ url_for('visualize_hits_json') }}"{% endif %}>
 
     <div class="tabs viz-tabs" role="tablist" aria-label="Picture">
         <button type="button" class="tab active" data-view="flow">Packet flow</button>
@@ -38,6 +39,15 @@
             <button type="button" class="btn btn-sm" data-fold-all="collapse">Collapse all</button>
             <button type="button" class="btn btn-sm" data-fold-all="expand">Expand all</button>
         </span>
+        {% if graylog_on %}
+        <label class="op-check" title="Overlay Graylog log hits: counts for rules and default actions with logging on">Log hits
+            <select id="viz-hits" class="form-select viz-hits">
+                <option value="">Off</option>
+                {% for key, (label, seconds) in hit_ranges.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+            </select>
+        </label>
+        <span id="viz-hits-status" class="small muted" aria-live="polite"></span>
+        {% endif %}
         <p class="viz-cap" id="viz-cap"></p>
     </div>
 
