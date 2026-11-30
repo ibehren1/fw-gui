@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from package.graylog_logs import (
+    visualize_hits,
     element_groups,
     parse_params,
     run_query,
@@ -332,3 +333,75 @@ class TestGroups:
         groups = dict(element_groups(config_elements(user_data)))
         assert groups["ipv4:filter:input"] == "ipv4 input filter"
         assert "ipv4:chain:mgmt_local" not in groups  # nothing logged
+
+
+class TestVisualizeHits:
+    @pytest.fixture
+    def viz_data(self, user_data):
+        user_data["interfaces"] = [{"name": "eth0"}, {"name": "wg0"}]
+        user_data["ipv4"]["filters"]["forward"] = {
+            "description": "", "default-action": "accept", "log": False,
+            "rule-order": ["10", "20", "30"],
+            "rules": {
+                "10": {"action": "jump", "fw_chain": "corp_desktop_out", "interface": "wg0",
+                       "direction": "outbound", "description": ""},
+                "20": {"action": "jump", "fw_chain": "data_center_local", "interface": "eth0",
+                       "direction": "inbound", "description": ""},
+                "30": {"action": "jump", "fw_chain": "data_center_local", "interface": "wg0",
+                       "direction": "inbound", "description": "", "rule_disable": "on"},
+            },
+        }
+        return user_data
+
+    def test_queries_and_result(self, viz_data):
+        client = FakeClient([], {
+            "p|ipv4-NAM-corp_desktop_ou-default-D": 50,
+            "p|ipv4-NAM-data_center_local-200-A": 7,
+            "s|ipv4|corp_desktop_out|wg0": 40,
+            "z|ipv4|deny|eth0>router": 3,
+            "z|ipv4|accept|eth0>router": 2,
+        })
+        hits = visualize_hits(client, viz_data, "fw", "24h")
+        base, queries, seconds = client.count_calls[0]
+        assert base == 'source:"fw"' and seconds == 86400
+        assert queries["s|ipv4|corp_desktop_out|wg0"] == (
+            '(message:"ipv4-NAM-corp_desktop_ou-default-D") AND message:"OUT=wg0"')
+        assert queries["s|ipv4|data_center_local|eth0"].endswith('AND message:"IN=eth0"')
+        assert "s|ipv4|data_center_local|wg0" not in queries  # disabled jump
+        deny_local = queries["z|ipv4|deny|eth0>router"]
+        assert 'message:"IN=eth0 OUT= MAC" OR message:"IN=eth0 OUT= SRC"' in deny_local
+        assert "data_center_local-200-A" not in deny_local  # accept rule
+        assert queries["z|ipv4|accept|router>wg0"].endswith('AND message:"IN= OUT=wg0"')
+        assert queries["z|ipv4|deny|eth0>wg0"].endswith('AND message:"IN=eth0 OUT=wg0"')
+        assert "z|ipv4|deny|eth0>eth0" not in queries
+
+        v4 = hits["families"]["ipv4"]
+        assert v4["rules"]["chain:corp_desktop_out:default"] == 50
+        assert v4["rules"]["chain:data_center_local:200"] == 7
+        assert "chain:data_center_local:210" not in v4["rules"]  # not logged
+        assert v4["rules"]["filter:input:10"] == 0
+        assert v4["sankey"]["corp_desktop_out"] == {"wg0": 40}
+        assert v4["zones"]["eth0>router"] == {"deny": 3, "accept": 2}
+        assert hits["families"]["ipv6"]["rules"]["filter:input:default"] == 0
+        assert hits["total"] == 57 and hits["label"] == "24 hours"
+
+    def test_shared_defaults(self):
+        data = {"ipv4": {"chains": {
+            "branch_office_lan": chain(), "branch_office_local": chain()}}}
+        client = FakeClient([], {"p|ipv4-NAM-branch_office_l-default-D": 9})
+        v4 = visualize_hits(client, data, "fw", "1h")["families"]["ipv4"]
+        assert v4["rules"] == {"chain:branch_office_lan:default": 9,
+                               "chain:branch_office_local:default": 9}
+        assert v4["shared"] == ["chain:branch_office_lan:default", "chain:branch_office_local:default"]
+
+    def test_too_many_interfaces_skips_zones(self, viz_data):
+        viz_data["interfaces"] = [{"name": f"eth{i}"} for i in range(17)]
+        client = FakeClient([])
+        hits = visualize_hits(client, viz_data, "fw", "1h")
+        assert hits["families"]["ipv4"]["zones"] is None and hits["zones_note"]
+        assert not any(k.startswith("z|") for k in client.count_calls[0][1])
+
+    def test_nothing_logged_no_query(self):
+        client = FakeClient([])
+        hits = visualize_hits(client, {}, "fw", "1h")
+        assert client.count_calls == [] and hits["total"] == 0

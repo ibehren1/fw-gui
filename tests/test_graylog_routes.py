@@ -199,3 +199,27 @@ def test_logs_button_on_chain_and_filter_views(auth_client, store, page, kind, p
             body = _get(auth_client, page).get_data(as_text=True)
         link = f'href="/logs?element=ipv4:{kind}:corp_desktop_out&amp;range=1h"'
         assert (link in body) is expected, (page, configured)
+
+
+def test_visualize_hits_json(auth_client, store):
+    store(config(source="vyos-lab"))
+    fake = FakeClient({"ipv4-NAM-corp_desktop_ou-default-D": 4321})
+    fake.counts = lambda base, queries, seconds: {
+        k: 4321 if k == "p|ipv4-NAM-corp_desktop_ou-default-D" else 0 for k in queries}
+    with patch("app.client_for", return_value=fake):
+        resp = auth_client.get("/visualize/hits.json?range=bogus")
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data["range"] == "1h"
+    assert data["families"]["ipv4"]["rules"]["chain:corp_desktop_out:default"] == 4321
+    assert TOKEN not in resp.get_data(as_text=True)
+
+
+def test_visualize_hits_json_errors(auth_client, store):
+    store(config())
+    resp = auth_client.get("/visualize/hits.json")
+    assert resp.status_code == 409 and "not set up" in resp.get_json()["error"]
+    store(config(source="fw"))
+    with patch("app.client_for", return_value=FakeClient(error="Could not connect to Graylog.")):
+        resp = auth_client.get("/visualize/hits.json")
+    assert resp.status_code == 502 and resp.get_json() == {"error": "Could not connect to Graylog."}

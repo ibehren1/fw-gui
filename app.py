@@ -43,6 +43,7 @@ from dotenv import load_dotenv
 from flask import (
     Flask,
     flash,
+    jsonify,
     redirect,
     render_template,
     request,
@@ -149,7 +150,14 @@ from package.config_import import (
     interface_addresses_from_output,
 )
 from package.graylog_client import GraylogError
-from package.graylog_logs import RANGES, config_elements, parse_params, run_query
+from package.graylog_logs import (
+    DEFAULT_RANGE,
+    RANGES,
+    config_elements,
+    parse_params,
+    run_query,
+    visualize_hits,
+)
 from package.graylog_settings import (
     clear_session_settings,
     client_for,
@@ -2121,6 +2129,32 @@ def logs():
         firewall_name=session["firewall_name"],
         username=session["username"],
     )
+
+
+@app.route("/visualize/hits.json")
+@login_required
+@requires_firewall
+def visualize_hits_json():
+    """
+    Graylog hit counts for the Visualize overlay (graylog_logs.visualize_hits).
+
+    Query string: ``range`` (a Logs page window key, default 1h). Fetched by
+    static/visualize.js on demand, so a slow or unreachable Graylog never
+    holds up the picture. Errors come back as ``{"error": message}`` with
+    HTTP 502 (Graylog failed) or 409 (not set up).
+    """
+    user_data = read_session_config(session)
+    source = effective_source(user_data)
+    if not get_settings(user_data)["configured"] or not source:
+        return jsonify(error="Graylog is not set up for this configuration."), 409
+    range_key = request.args.get("range") or DEFAULT_RANGE
+    if range_key not in RANGES:
+        range_key = DEFAULT_RANGE
+    try:
+        hits = visualize_hits(client_for(user_data, app.secret_key), user_data, source, range_key)
+    except GraylogError as exc:
+        return jsonify(error=str(exc)), 502
+    return jsonify(hits)
 
 
 @app.route("/configuration_hostname_add", methods=["GET", "POST"])

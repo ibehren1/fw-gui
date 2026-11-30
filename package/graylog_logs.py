@@ -449,3 +449,147 @@ def run_query(client, user_data, source, params, cap=MESSAGE_CAP):
         logged_total=sum(1 for e in elements if e["logged"]),
     )
     return view
+
+
+# ----------------------------------------------------------------------------
+# Visualize overlay
+# ----------------------------------------------------------------------------
+ROUTER = "router"  # the zone matrix's name for the firewall itself
+ZONE_MAX_INTERFACES = 16  # more makes too many count queries for one page load
+_CLASS_ACTIONS = {"deny": DENY_ACTIONS, "accept": ("accept",)}
+
+
+def _anyof(prefixes):
+    return "(" + " OR ".join("message:" + _phrase(p) for p in sorted(prefixes)) + ")"
+
+
+def _iface_phrase(src, dst):
+    """Lucene clause matching log lines that came in on src and left on dst."""
+    if src == ROUTER:
+        return "message:" + _phrase(f"IN= OUT={dst}")
+    if dst == ROUTER:
+        # Locally delivered: OUT= is empty, then MAC= (or SRC= on interfaces
+        # without a link layer header, e.g. WireGuard).
+        return ("(message:" + _phrase(f"IN={src} OUT= MAC") + " OR message:"
+                + _phrase(f"IN={src} OUT= SRC") + ")")
+    return "message:" + _phrase(f"IN={src} OUT={dst}")
+
+
+def _jump_bindings(user_data, family):
+    """``[(chain, interface, direction), ...]`` from the family's filter jump rules."""
+    out = []
+    for data in (((user_data or {}).get(family) or {}).get("filters") or {}).values():
+        if not isinstance(data, dict):
+            continue
+        for rule in (data.get("rules") or {}).values():
+            if (isinstance(rule, dict) and rule.get("action") == "jump" and rule.get("interface")
+                    and rule.get("fw_chain") and "rule_disable" not in rule):
+                out.append((rule["fw_chain"], rule["interface"], rule.get("direction") or "inbound"))
+    return sorted(set(out))
+
+
+def _interface_names(user_data):
+    names = []
+    for item in (user_data or {}).get("interfaces") or []:
+        if isinstance(item, dict) and item.get("name") and item["name"] not in names:
+            names.append(item["name"])
+    return names
+
+
+def visualize_hits(client, user_data, source, range_key):
+    """
+    Graylog hit counts for the Visualize overlay, for every logged element.
+
+    Exact counts over the window (no sampling), all from the raw message
+    text:
+
+    - ``rules``: ``{"chain:<name>:<rule>" | "filter:<hook>:<rule>": hits}``
+      per logged element (``rule`` is a number or ``default``); unlogged
+      elements are absent. ``shared`` lists keys whose prefix another
+      default shares (their hits are the combined count).
+    - ``sankey``: ``{chain: {interface: hits}}``, the chain's logged hits
+      that came in on (inbound jump) or left on (outbound jump) each
+      interface a filter rule jumps to it from.
+    - ``zones``: ``{"<from>>><to>": {"deny": hits, "accept": hits}}`` for
+      every pair of interfaces plus ``router``, from each line's IN= / OUT=.
+      ``None`` (with ``zones_note``) when the config has more than
+      ``ZONE_MAX_INTERFACES`` interfaces.
+
+    Returns:
+        dict: ``range``, ``label``, ``source``, ``families`` (per family the
+        three maps above), ``total``.
+    """
+    seconds = RANGES[range_key][1]
+    base = "source:" + _phrase(source)
+    elements = config_elements(user_data)
+    index = prefix_index(elements)
+
+    queries, owners = {}, {}
+    for prefix in index:
+        queries["p|" + prefix] = "message:" + _phrase(prefix)
+
+    families = {}
+    interfaces = _interface_names(user_data)
+    zones_on = len(interfaces) <= ZONE_MAX_INTERFACES
+    zone_names = interfaces + [ROUTER]
+    for family in FAMILIES:
+        logged = [e for e in elements if e["logged"] and e["family"] == family]
+        fam = {"rules": {}, "shared": [], "sankey": {}, "zones": {} if zones_on else None}
+        families[family] = fam
+        for e in logged:
+            owners.setdefault(e["prefix"], []).append((family, f"{e['kind']}:{e['name']}:{e['rule']}"))
+
+        by_chain = {}
+        for e in logged:
+            if e["kind"] == "chain":
+                by_chain.setdefault(e["name"], set()).add(e["prefix"])
+        for chain, iface, direction in _jump_bindings(user_data, family):
+            if chain not in by_chain:
+                continue
+            side = "OUT" if direction == "outbound" else "IN"
+            queries[f"s|{family}|{chain}|{iface}"] = (
+                _anyof(by_chain[chain]) + " AND message:" + _phrase(f"{side}={iface}")
+            )
+
+        if zones_on:
+            for cls, actions in _CLASS_ACTIONS.items():
+                prefixes = {e["prefix"] for e in logged if e["action"] in actions}
+                if not prefixes:
+                    continue
+                anyof = _anyof(prefixes)
+                for src in zone_names:
+                    for dst in zone_names:
+                        if src != dst:
+                            queries[f"z|{family}|{cls}|{src}>{dst}"] = anyof + " AND " + _iface_phrase(src, dst)
+
+    counts = client.counts(base, queries, seconds) if queries else {}
+
+    total = 0
+    for prefix, pairs in owners.items():
+        hits = int(counts.get("p|" + prefix, 0) or 0)
+        total += hits
+        for family, key in pairs:
+            families[family]["rules"][key] = hits
+            if len(pairs) > 1:
+                families[family]["shared"].append(key)
+    for key, hits in counts.items():
+        parts = key.split("|")
+        if parts[0] == "s":
+            _, family, chain, iface = parts
+            families[family]["sankey"].setdefault(chain, {})[iface] = int(hits or 0)
+        elif parts[0] == "z":
+            _, family, cls, cell = parts
+            families[family]["zones"].setdefault(cell, {"deny": 0, "accept": 0})[cls] = int(hits or 0)
+    for fam in families.values():
+        fam["shared"].sort()
+
+    return {
+        "range": range_key,
+        "label": RANGES[range_key][0],
+        "source": source,
+        "families": families,
+        "total": total,
+        "zones_note": None if zones_on else (
+            f"More than {ZONE_MAX_INTERFACES} interfaces: zone matrix hits are not fetched."
+        ),
+    }
