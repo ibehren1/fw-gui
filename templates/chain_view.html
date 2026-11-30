@@ -35,14 +35,14 @@
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="chain" value="{{ ip_version }},{{ key }}">
                     <button type="submit" class="btn btn-sm"
-                            onclick="return confirm('Renumber all rules in {{ key }} to 10, 20, 30...?\n\nA config push only adds the new rule numbers. Remove the old rule numbers on the firewall, or delete and re-push the chain.')">Resequence</button>
+                            data-confirm="Renumber all rules in {{ key }} to 10, 20, 30...?&#10;&#10;A config push only adds the new rule numbers. Remove the old rule numbers on the firewall, or delete and re-push the chain.">Resequence</button>
                 </form>
                 <a href="{{ url_for('chain_duplicate', fw_chain=ip_version ~ ',' ~ key) }}" class="btn btn-sm" title="Copy chain {{ key }} and its rules under a new name">Duplicate</a>
                 <form action="/chain_delete" method="post" class="chain-delete-form">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="chain" value="{{ ip_version }},{{ key }}">
                     <button type="submit" class="btn btn-sm btn-danger"
-                            onclick='return confirm("Delete chain " + {{ key|tojson }} + " and all {{ chain_list|length }} of its rules?\n\nA config push only adds; to remove the chain from the firewall, push with delete before set.")'>Delete chain</button>
+                            data-confirm="Delete chain {{ key }} and all {{ chain_list|length }} of its rules?&#10;&#10;A config push only adds; to remove the chain from the firewall, push with delete before set.">Delete chain</button>
                 </form>
                 <a href="{{ url_for('chain_rule_add') }}?fw_chain={{ ip_version }},{{ key }}" class="btn btn-primary btn-sm">+ Add rule</a>
             </div>
@@ -142,7 +142,7 @@
                             <input type="hidden" name="chain" value="{{ ip_version }},{{ key }}">
                             <input type="hidden" name="rule" value="{{ ip_version }},{{ key }},{{ rule.number }}">
                             <button type="submit" class="ib ib-danger" title="Delete rule {{ rule.number }}"
-                                    onclick="return confirm('Delete rule {{ rule.number }}?')">&times;</button>
+                                    data-confirm="Delete rule {{ rule.number }}?">&times;</button>
                         </form>
                     </td>
                 </tr>

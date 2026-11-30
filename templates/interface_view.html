@@ -71,7 +71,7 @@
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="interface" value="{{ interface.name }}">
                         <button type="submit" class="ib ib-danger"
-                                onclick="return confirm('Delete interface {{ interface.name }}?')"
+                                data-confirm="Delete interface {{ interface.name }}?"
                                 title="Delete interface">&times;</button>
                     </form>
                 </td>

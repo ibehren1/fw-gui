@@ -103,7 +103,7 @@
                         <input type="hidden" name="group_type" value="{{ group.group_type }}">
                         <input type="hidden" name="group" value="{{ group_ip }},{{ group.group_name }}">
                         <button type="submit" class="ib ib-danger" title="Delete group {{ group.group_name }}"
-                                onclick="return confirm('Delete group {{ group.group_name }}?')">&times;</button>
+                                data-confirm="Delete group {{ group.group_name }}?">&times;</button>
                     </form>
                 </td>
             </tr>

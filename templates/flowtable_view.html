@@ -41,7 +41,7 @@
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="flowtable" value="{{ flowtable.name }}">
                         <button type="submit" class="ib ib-danger"
-                                onclick="return confirm('Delete flowtable {{ flowtable.name }}?')"
+                                data-confirm="Delete flowtable {{ flowtable.name }}?"
                                 title="Delete flowtable">&times;</button>
                     </form>
                 </td>

@@ -89,7 +89,7 @@
                     formaction="{{ url_for('select_firewall_config') }}"
                     class="btn btn-sm"
                     title="Load this snapshot, overwriting the working copy"
-                    onclick="return confirm('Load snapshot {{ snapshot.name }}?\n\nThis overwrites your current working copy, which is saved as a new snapshot first.');"
+                    data-confirm="Load snapshot {{ snapshot.name }}?&#10;&#10;This overwrites your current working copy, which is saved as a new snapshot first."
                 >
                     Load
                 </button>
@@ -109,7 +109,7 @@
                     formaction="{{ url_for('select_firewall_config') }}"
                     class="btn btn-sm btn-danger"
                     title="Delete this snapshot"
-                    onclick="return confirm('Delete snapshot {{ snapshot.name }}?\n\nThis cannot be undone.');"
+                    data-confirm="Delete snapshot {{ snapshot.name }}?&#10;&#10;This cannot be undone."
                 >
                     Delete
                 </button>
