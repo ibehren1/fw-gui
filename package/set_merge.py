@@ -32,13 +32,14 @@ MAX_SET_LINES = 20000
 
 # Keys whose last token is a value even when it is not quoted (hand-typed
 # lines). VyOS's own `show configuration commands` quotes every value, and so
-# does FW-GUI except for a few keys; an unquoted last token is otherwise a
-# valueless node (`log`, `disable`, `last-used`).
+# does FW-GUI except for a few keys (generate_config writes
+# `flowtable X offload software` unquoted); an unquoted last token is
+# otherwise a valueless node (`log`, `disable`, `last-used`).
 _VALUED_KEYS = {
     "action", "address", "address-group", "default-action", "description",
     "domain-group", "interface", "interface-group", "jump-target", "mac-address",
-    "mac-group", "name", "network", "network-group", "offload-target", "port",
-    "port-group", "protocol", "state",
+    "mac-group", "name", "network", "network-group", "offload", "offload-target",
+    "port", "port-group", "protocol", "state",
 }
 # Leaves that hold a list: VyOS adds a value instead of replacing it.
 _GROUP_LIST_KEYS = {"address", "network", "port", "mac-address", "interface", "include"}
