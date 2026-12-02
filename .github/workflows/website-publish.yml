@@ -1,0 +1,138 @@
+name: Publish website
+
+# On a push to master that touches website files (website/, these
+# workflows, the contact issue template): if website/VERSION has no tag
+# website-v<version> yet, run the tests and smoke test, build the
+# multi-arch (amd64/arm64) image, push <version> and latest to
+# ghcr.io/<owner>/fw-gui-website, then create the tag website-v<version>.
+#
+# The website is versioned separately from the app. No GitHub Release is
+# created, so the app's "latest release" (and the release notes that
+# publish.yml builds from it) are unaffected. A merge that changes the site
+# without bumping website/VERSION publishes nothing.
+#
+# Manual dispatch re-pushes the image for the current version even when its
+# tag exists; the tag step is then skipped.
+on:
+  push:
+    branches: [master]
+    paths:
+      - "website/**"
+      - ".github/workflows/website-*.yml"
+      - ".github/ISSUE_TEMPLATE/website-contact.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-website
+  cancel-in-progress: false
+
+env:
+  GHCR_IMAGE: ghcr.io/${{ github.repository_owner }}/fw-gui-website
+
+jobs:
+  check:
+    name: Check for existing website tag
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tagged: ${{ steps.tag.outputs.tagged }}
+      run: ${{ steps.tag.outputs.tagged == 'false' || github.event_name == 'workflow_dispatch' }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Read website version
+        id: version
+        run: echo "version=$(tr -d '[:space:]' < website/VERSION)" >> "$GITHUB_OUTPUT"
+
+      - name: Look up tag
+        id: tag
+        env:
+          TAG: website-v${{ steps.version.outputs.version }}
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/${TAG}" > /dev/null; then
+            echo "Tag ${TAG} already exists."
+            echo "tagged=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "tagged=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  test:
+    name: Website tests & smoke test
+    needs: check
+    if: needs.check.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Unit tests
+        run: make -C website test
+
+      - name: Build image and smoke test
+        run: make -C website smoke
+
+  publish:
+    name: Build & push website image
+    needs: [check, test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Image metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: |
+            ${{ env.GHCR_IMAGE }}
+          tags: |
+            type=raw,value=${{ needs.check.outputs.version }}
+            type=raw,value=latest
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: website
+          file: website/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          no-cache: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+  tag:
+    name: Tag website release
+    needs: [check, publish]
+    if: needs.check.outputs.tagged == 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Create tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: website-v${{ needs.check.outputs.version }}
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/git/refs" \
+            -f ref="refs/tags/${TAG}" -f sha="${GITHUB_SHA}"
+          echo "Tagged ${GITHUB_SHA} as ${TAG}."

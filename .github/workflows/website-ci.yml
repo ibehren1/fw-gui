@@ -1,0 +1,95 @@
+name: Website CI
+
+# Pull requests that touch the marketing website (website/): run the
+# contact-form unit tests, build the image and smoke-test it (health,
+# headers, CSP-safe markup, 404, every referenced asset), then publish
+# ghcr.io/<owner>/fw-gui-website:dev-<website version> and dev-latest.
+#
+# The website is versioned separately from the app (website/VERSION) and
+# has its own release workflow, website-publish.yml. As in ci.yml, the
+# publish job only runs for branches of this repository: forks and
+# Dependabot get no registry credentials (no pull_request_target).
+on:
+  pull_request:
+    paths:
+      - "website/**"
+      - ".github/workflows/website-*.yml"
+      - ".github/ISSUE_TEMPLATE/website-contact.md"
+
+permissions:
+  contents: read
+
+env:
+  GHCR_IMAGE: ghcr.io/${{ github.repository_owner }}/fw-gui-website
+
+jobs:
+  test:
+    name: Website tests & smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Unit tests
+        # The runner's preinstalled Node is enough for node:test.
+        run: make -C website test
+
+      - name: Build image and smoke test
+        run: make -C website smoke
+
+  publish-dev:
+    name: Build & push dev website image
+    needs: test
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: website-publish-dev-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Read website version
+        id: version
+        run: echo "version=$(tr -d '[:space:]' < website/VERSION)" >> "$GITHUB_OUTPUT"
+
+      - name: Image metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: |
+            ${{ env.GHCR_IMAGE }}
+          tags: |
+            type=raw,value=dev-${{ steps.version.outputs.version }}
+            type=raw,value=dev-latest
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: website
+          file: website/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # Own cache scope, so it never evicts the app image's cache.
+          cache-from: type=gha,scope=website
+          cache-to: type=gha,scope=website,mode=max
