@@ -144,6 +144,14 @@ The automatic weekly backup has **no environment variables** — enabled state, 
 - **Kubernetes:** Helm chart in `chart/fw-gui/`
 - **Container runs as** `www-data` on port 8080, data volume at `/opt/fw-gui/data`
 
+### Marketing website (`website/`)
+
+The public site at https://fw-gui.com is a separate product in `website/`. The app demo runs at https://demo.fw-gui.com. The site is a Hugo static build served by `nginxinc/nginx-unprivileged` on port 8080, behind Nginx Proxy Manager. It is self-contained: own `Dockerfile` (build context `website/`), own `VERSION`, own image `ghcr.io/<owner>/fw-gui-website`, own workflows (`.github/workflows/website-ci.yml` on PRs, `website-publish.yml` on master, which pushes `{VERSION}` + `latest` and tags `website-v{VERSION}`, with no GitHub Release). The root `.dockerignore` excludes `website/` from the app image.
+
+- Single page: `website/layouts/home.html` + `layouts/_partials/*`, text in `website/data/*.yaml`, styles in `website/assets/css/site.css` (the app's dark tokens), JS in `website/assets/js/site.js`. No inline scripts or styles: nginx sends a strict CSP.
+- Contact form: no backend. It opens a prefilled `github.com/<repo>/issues/new?template=website-contact.md&title=…&body=…` URL. The `website` label comes from the template's frontmatter, because the `labels` URL parameter needs triage rights.
+- Commands: `make -C website serve` (Hugo dev server in Docker), `make -C website build`, `make -C website image`, `make -C website smoke`.
+
 ## Testing
 
 Tests live in `tests/` and use pytest with mongomock for MongoDB mocking. Run a single test file with:
@@ -168,5 +176,11 @@ A version bump touches exactly three files, kept in sync so a build does not pro
 - `pyproject.toml` — `[project] version` (source of truth)
 - `.version` — `v{VERSION}`
 - `uv.lock` — the `fw-gui` package entry (run `uv lock` after editing `pyproject.toml`)
+
+**The website is versioned separately** in `website/VERSION` (same x.y-by-the-user, +1 z rule):
+- **Website files** are `website/**` plus the three files outside it that serve only the site: `.github/workflows/website-ci.yml`, `.github/workflows/website-publish.yml` and `.github/ISSUE_TEMPLATE/website-contact.md`. A commit that touches only website files bumps the website z only, not the app.
+- A commit that touches anything else (app code, docs, other CI, root files such as this one) bumps the app z.
+- A commit that touches both bumps both.
+- Why: every app bump publishes an app release on merge (publish.yml). A website-only change must not ship an empty app release.
 
 Leave "As of X" / "pre-X" references in comments and docs alone; they mark when a behavior changed, not the current version.

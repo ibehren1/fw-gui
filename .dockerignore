@@ -35,3 +35,6 @@ docker
 chart
 scripts
 .github
+
+# Marketing website: built from its own context (website/Dockerfile)
+website
