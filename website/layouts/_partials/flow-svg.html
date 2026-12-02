@@ -1,0 +1,61 @@
+<figure class="flow-card reveal" aria-label="Animated packet flow">
+  <div class="flow-head" aria-hidden="true"><span class="dot"></span><span class="dot"></span><span class="dot"></span>&nbsp;visualize · packet flow · ipv4<span class="live">live</span></div>
+  <svg id="hero-flow" viewBox="0 0 560 320" role="img" aria-labelledby="flow-title">
+    <title id="flow-title">Traffic from the WAN interface enters the forward filter and jumps to chain WAN-IN. Established traffic reaches the LAN, HTTPS reaches the DMZ, and new inbound connections are dropped.</title>
+    <defs>
+      <linearGradient id="gwire" x1="0" x2="1"><stop offset="0" stop-color="#f0565c" stop-opacity=".7"/><stop offset=".5" stop-color="#ffbf12" stop-opacity=".7"/><stop offset="1" stop-color="#4cc38a" stop-opacity=".7"/></linearGradient>
+      <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+      <path id="full1" d="M92 155 H300 C 360 155, 360 85, 400 85 H 468"/>
+      <path id="full2" d="M92 155 H300 C 350 155, 350 225, 390 225"/>
+      <path id="full3" d="M92 155 H468"/>
+    </defs>
+    <g fill="none" stroke-width="2">
+      <path d="M92 155 H180" stroke="#3a3f47"/>
+      <path d="M300 155 C 360 155, 360 85, 400 85 H 468" stroke="url(#gwire)"/>
+      <path d="M300 155 C 350 155, 350 225, 390 225" stroke="#e5484d" stroke-opacity=".5" stroke-dasharray="4 5"/>
+      <path d="M300 155 H468" stroke="#f5c518" stroke-opacity=".45"/>
+    </g>
+    <g font-family="JetBrains Mono, SF Mono, Menlo, Consolas, monospace">
+      <rect x="18" y="130" width="74" height="50" rx="3" fill="#1b1e22" stroke="#f0565c"/>
+      <rect x="18" y="130" width="4" height="50" fill="#f0565c"/>
+      <text x="32" y="151" fill="#eef0f3" font-size="12" font-weight="700">eth0</text>
+      <text x="32" y="168" fill="#f0565c" font-size="10">WAN</text>
+
+      <rect x="180" y="110" width="120" height="90" rx="3" fill="#1f2328" stroke="#3a3f47"/>
+      <text x="192" y="130" fill="#848b96" font-size="9.5" letter-spacing="1">FILTER</text>
+      <text x="192" y="148" fill="#eef0f3" font-size="12" font-weight="700">forward</text>
+      <rect x="192" y="158" width="96" height="16" rx="2" fill="#202429"/>
+      <text x="198" y="170" fill="#ffbf12" font-size="9.5">10 jump WAN-IN</text>
+      <rect x="192" y="178" width="96" height="14" rx="2" fill="#202429"/>
+      <text x="198" y="189" fill="#848b96" font-size="9.5">default drop</text>
+
+      <rect x="468" y="60" width="80" height="50" rx="3" fill="#1b1e22" stroke="#4cc38a"/>
+      <rect x="544" y="60" width="4" height="50" fill="#4cc38a"/>
+      <text x="480" y="81" fill="#eef0f3" font-size="12" font-weight="700">eth1</text>
+      <text x="480" y="98" fill="#4cc38a" font-size="10">LAN</text>
+
+      <rect x="468" y="130" width="80" height="50" rx="3" fill="#1b1e22" stroke="#f5c518"/>
+      <rect x="544" y="130" width="4" height="50" fill="#f5c518"/>
+      <text x="480" y="151" fill="#eef0f3" font-size="12" font-weight="700">eth2</text>
+      <text x="480" y="168" fill="#f5c518" font-size="10">DMZ</text>
+
+      <rect x="350" y="70" width="88" height="22" rx="11" fill="#15171a" stroke="#4cc38a" stroke-opacity=".6"/>
+      <text x="362" y="85" fill="#4cc38a" font-size="9.5">est,related</text>
+      <rect x="342" y="142" width="104" height="22" rx="11" fill="#15171a" stroke="#f5c518" stroke-opacity=".6"/>
+      <text x="352" y="157" fill="#f5c518" font-size="9.5">tcp/443 → WEB</text>
+      <rect x="390" y="212" width="96" height="26" rx="3" fill="#2a1a1c" stroke="#e5484d"/>
+      <text x="401" y="229" fill="#e5484d" font-size="10" font-weight="700">✕ drop new</text>
+
+      <text x="18" y="280" fill="#848b96" font-size="10">chain WAN-IN · 10 accept · 20 accept · default drop</text>
+      <text x="18" y="298" fill="#5b636e" font-size="10">set firewall ipv4 name WAN-IN default-action 'drop'</text>
+    </g>
+    <g filter="url(#glow)">
+      <circle r="4.5" fill="#4cc38a"><animateMotion dur="3.2s" repeatCount="indefinite" begin="0s"><mpath href="#full1"/></animateMotion></circle>
+      <circle r="4.5" fill="#4cc38a"><animateMotion dur="3.2s" repeatCount="indefinite" begin="1.1s"><mpath href="#full1"/></animateMotion></circle>
+      <circle r="4.5" fill="#f5c518"><animateMotion dur="3.6s" repeatCount="indefinite" begin=".6s"><mpath href="#full3"/></animateMotion></circle>
+      <circle r="4.5" fill="#e5484d"><animateMotion dur="2.8s" repeatCount="indefinite" begin="1.7s"><mpath href="#full2"/></animateMotion><animate attributeName="opacity" values="1;1;1;0" keyTimes="0;.8;.95;1" dur="2.8s" begin="1.7s" repeatCount="indefinite"/></circle>
+      <circle r="4.5" fill="#4cc38a"><animateMotion dur="3.2s" repeatCount="indefinite" begin="2.3s"><mpath href="#full1"/></animateMotion></circle>
+    </g>
+  </svg>
+  <figcaption class="flow-foot"><span class="k k-a">accept</span><span class="k k-j">jump</span><span class="k k-d">drop</span><span class="sum">eth0 → eth1 · 1,284 pkts</span></figcaption>
+</figure>

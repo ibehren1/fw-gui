@@ -1,0 +1,23 @@
+# fw-gui.com website behind Nginx Proxy Manager (NPM).
+#
+# The container serves plain HTTP on 8080 as an unprivileged user. Point an
+# NPM proxy host for fw-gui.com at http://fw-gui-website:8080 (same Docker
+# network, no published port) and let NPM handle TLS, HSTS and redirects.
+# The demo app (demo.fw-gui.com) is a separate FW-GUI deployment.
+services:
+  fw-gui-website:
+    image: ghcr.io/ibehren1/fw-gui-website:latest
+    container_name: fw-gui-website
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [proxy]
+    # Uncomment to reach it directly, e.g. for a quick look:
+    # ports: ["8088:8080"]
+
+networks:
+  proxy:
+    external: true   # the network Nginx Proxy Manager is attached to

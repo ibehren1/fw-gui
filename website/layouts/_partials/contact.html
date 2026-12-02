@@ -1,0 +1,54 @@
+{{- $c := hugo.Data.sections.contact -}}
+<section id="contact" class="alt">
+  <div class="wrap contact">
+    <div class="reveal">
+      <span class="kicker">Contact</span>
+      <h2>Questions, bugs, ideas.</h2>
+      <p class="sub">Messages become GitHub issues, so the answer helps the next person too. You review it on GitHub before anything is posted.</p>
+      <div class="links">
+        {{- range $c.links }}
+        <a href="{{ .url }}"><svg aria-hidden="true"><use href="#i-{{ .icon }}"/></svg><span>{{ .title }}<small>{{ .text }}</small></span></a>
+        {{- end }}
+      </div>
+    </div>
+    {{- /* Without JS this GETs the new-issue page with the template (fields
+           other than template are ignored by GitHub); with JS, site.js builds
+           a fully prefilled URL instead. */}}
+    <form class="cf reveal" id="contact-form" action="https://github.com/{{ site.Params.repo }}/issues/new" method="get" target="_blank"
+          data-repo="{{ site.Params.repo }}" data-template="{{ site.Params.issueTemplate }}" data-max="{{ site.Params.issueURLMax }}">
+      <input type="hidden" name="template" value="{{ site.Params.issueTemplate }}">
+      <fieldset>
+        <legend>Topic</legend>
+        <div class="seg">
+          {{- range $i, $t := $c.topics }}
+          <input type="radio" name="topic" id="topic-{{ $i }}" value="{{ $t }}"{{ if eq $i 0 }} checked{{ end }}><label for="topic-{{ $i }}">{{ $t }}</label>
+          {{- end }}
+        </div>
+      </fieldset>
+      <div class="row">
+        <label>
+          <span>Name <i>(optional)</i></span>
+          <input type="text" name="name" autocomplete="name" maxlength="80">
+        </label>
+        <label>
+          <span>FW-GUI version <i>(optional)</i></span>
+          <input type="text" name="version" placeholder="e.g. 4.4.14" maxlength="20">
+        </label>
+      </div>
+      <label>
+        <span>Subject</span>
+        <input type="text" name="subject" required maxlength="120" placeholder="One-line summary">
+      </label>
+      <label>
+        <span>Message</span>
+        <textarea name="message" required maxlength="4000" placeholder="What happened, or what would you like to see?"></textarea>
+      </label>
+      <div class="count" aria-hidden="true"><span id="contact-count">0</span> / 4000</div>
+      <div class="foot">
+        <small>Opens a prefilled GitHub issue in a new tab. You need a GitHub account, and issues are public, so leave out anything private.</small>
+        <button class="btn btn-primary" type="submit"><svg aria-hidden="true"><use href="#i-gh"/></svg>Continue on GitHub</button>
+      </div>
+      <p class="status" id="contact-status" role="status" hidden></p>
+    </form>
+  </div>
+</section>

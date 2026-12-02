@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ block "title" . }}{{ site.Title }}{{ end }}</title>
+  <meta name="description" content="{{ site.Params.description }}">
+  <meta name="theme-color" content="#15171a">
+  <link rel="canonical" href="{{ .Permalink }}">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  {{- $logo := resources.Get "images/logo.png" }}
+  <link rel="apple-touch-icon" href="{{ $logo.RelPermalink }}">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="FW-GUI">
+  <meta property="og:title" content="{{ site.Title }}">
+  <meta property="og:description" content="{{ site.Params.description }}">
+  <meta property="og:url" content="{{ .Permalink }}">
+  {{- with resources.Get "images/fw-gui_interface_8.png" }}
+  {{- $og := .Resize "1200x webp q80" }}
+  <meta property="og:image" content="{{ $og.Permalink }}">
+  <meta name="twitter:card" content="summary_large_image">
+  {{- end }}
+  {{- $css := resources.Get "css/site.css" | minify | fingerprint }}
+  <link rel="stylesheet" href="{{ $css.RelPermalink }}" integrity="{{ $css.Data.Integrity }}">
+  {{- $js := slice (resources.Get "js/issue-url.js") (resources.Get "js/site.js") | resources.Concat "js/site.js" | minify | fingerprint }}
+  <script src="{{ $js.RelPermalink }}" integrity="{{ $js.Data.Integrity }}" defer></script>
+</head>
+<body>
+  {{ partial "icons.html" . }}
+  <a class="skip" href="#main">Skip to content</a>
+  {{ partial "nav.html" . }}
+  <main id="main">
+    {{ block "main" . }}{{ end }}
+  </main>
+  {{ partial "footer.html" . }}
+</body>
+</html>

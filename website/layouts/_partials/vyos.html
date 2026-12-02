@@ -1,0 +1,20 @@
+<section id="vyos" class="alt">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="kicker">VyOS support</span>
+      <h2>Keeps up with VyOS.</h2>
+      <p>Pick stable or the oldest rolling build you run. FW-GUI only generates what that build accepts.</p>
+    </div>
+    <div class="table-wrap reveal">
+      <table class="rel">
+        <thead><tr><th scope="col">Release</th><th scope="col">Status</th><th scope="col">Notes</th></tr></thead>
+        <tbody>
+          {{- range hugo.Data.sections.vyos }}
+          <tr><td>{{ .release }}</td><td><span class="pill {{ .class }}">{{ .status }}</span></td><td>{{ .notes }}</td></tr>
+          {{- end }}
+        </tbody>
+      </table>
+    </div>
+    <p class="rolling reveal">{{ hugo.Data.sections.rolling | markdownify }}</p>
+  </div>
+</section>

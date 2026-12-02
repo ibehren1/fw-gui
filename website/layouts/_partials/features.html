@@ -1,0 +1,30 @@
+<section id="features">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="kicker">Features</span>
+      <h2>Everything under <code class="h-code">set firewall</code>, in one place.</h2>
+      <p>FW-GUI models the VyOS firewall: interfaces, groups, chains, filters and flowtables. Build it from scratch with Quick start, or import the one you already run.</p>
+    </div>
+    <div class="grid">
+      {{- range hugo.Data.features }}
+      {{- if .wide }}
+      <article class="card wide reveal">
+        <div>
+          <div class="icon"><svg aria-hidden="true"><use href="#i-{{ .icon }}"/></svg></div>
+          <h3>{{ .title }}</h3>
+          <p>{{ .text | markdownify }}</p>
+        </div>
+        <button class="zoomable" type="button" data-full="{{ partial "full.html" .image }}" data-alt="{{ .alt }}">{{ partial "img.html" (dict "src" .image "alt" .alt) }}</button>
+      </article>
+      {{- else }}
+      <article class="card reveal">
+        {{- with .tag }}<span class="tag">{{ . }}</span>{{ end }}
+        <div class="icon"><svg aria-hidden="true"><use href="#i-{{ .icon }}"/></svg></div>
+        <h3>{{ .title }}</h3>
+        <p>{{ .text | markdownify }}</p>
+      </article>
+      {{- end }}
+      {{- end }}
+    </div>
+  </div>
+</section>

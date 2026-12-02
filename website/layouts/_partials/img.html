@@ -1,0 +1,28 @@
+{{- /*
+  Responsive screenshot. Context: dict
+    src    path under assets/ (required)
+    alt    alt text (required)
+    sizes  sizes attribute (default 100vw)
+    eager  true for above-the-fold images
+  PNGs are resized to WebP at 800/1400/2000 px. GIFs are passed through
+  (resizing would drop their animation).
+*/ -}}
+{{- $img := resources.Get .src -}}
+{{- if not $img }}{{ errorf "img.html: missing asset %q" .src }}{{ end -}}
+{{- $sizes := .sizes | default "100vw" -}}
+{{- $loading := cond (.eager | default false) "eager" "lazy" -}}
+{{- if eq $img.MediaType.SubType "gif" -}}
+<img src="{{ $img.RelPermalink }}" alt="{{ .alt }}" width="{{ $img.Width }}" height="{{ $img.Height }}" loading="{{ $loading }}" decoding="async">
+{{- else -}}
+{{- $set := slice -}}
+{{- $last := "" -}}
+{{- range $w := slice 800 1400 2000 -}}
+  {{- if le $w $img.Width -}}
+    {{- $r := $img.Resize (printf "%dx webp q82" $w) -}}
+    {{- $set = $set | append (printf "%s %dw" $r.RelPermalink $w) -}}
+    {{- $last = $r -}}
+  {{- end -}}
+{{- end -}}
+{{- if not $last }}{{ $last = $img.Resize (printf "%dx webp q82" $img.Width) }}{{ end -}}
+<img src="{{ $last.RelPermalink }}" srcset="{{ delimit $set ", " }}" sizes="{{ $sizes }}" alt="{{ .alt }}" width="{{ $last.Width }}" height="{{ $last.Height }}" loading="{{ $loading }}" decoding="async">
+{{- end -}}

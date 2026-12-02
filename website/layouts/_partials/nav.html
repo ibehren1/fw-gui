@@ -1,0 +1,19 @@
+{{- $logo := resources.Get "images/logo.png" -}}
+<nav class="nav" aria-label="Main">
+  <div class="wrap">
+    <a class="brand" href="/#top"><img src="{{ $logo.RelPermalink }}" alt="" width="{{ $logo.Width }}" height="{{ $logo.Height }}">FW-GUI</a>
+    <ul id="navlinks">
+      <li><a href="/#features">Features</a></li>
+      <li><a href="/#tour">Tour</a></li>
+      <li><a href="/#how">How it works</a></li>
+      <li><a href="/#architecture">Architecture</a></li>
+      <li><a href="/#security">Security</a></li>
+      <li><a href="/#deploy">Deploy</a></li>
+      <li><a href="/#contact">Contact</a></li>
+    </ul>
+    <span class="spacer"></span>
+    <a class="btn btn-ghost btn-sm" href="{{ site.Params.githubURL }}"><svg aria-hidden="true"><use href="#i-gh"/></svg>GitHub</a>
+    <a class="btn btn-primary btn-sm" href="{{ site.Params.registerURL }}">Try the demo</a>
+    <button class="nav-toggle" type="button" aria-controls="navlinks" aria-expanded="false" aria-label="Menu"><svg aria-hidden="true"><use href="#i-menu"/></svg></button>
+  </div>
+</nav>

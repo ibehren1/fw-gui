@@ -1,0 +1,42 @@
+{{- $logo := resources.Get "images/logo.png" -}}
+{{- $version := os.ReadFile "VERSION" | strings.TrimSpace -}}
+{{- $gh := site.Params.githubURL -}}
+<footer>
+  <div class="wrap foot-grid">
+    <div class="about">
+      <a class="brand" href="/#top"><img src="{{ $logo.RelPermalink }}" alt="" width="{{ $logo.Width }}" height="{{ $logo.Height }}">FW-GUI</a>
+      <p>Visual firewall management for VyOS. Open source (MIT) and self-hosted. Not affiliated with VyOS, VyOS.io or Sentrium S.L.</p>
+    </div>
+    <div>
+      <h4>Product</h4>
+      <ul>
+        <li><a href="/#features">Features</a></li>
+        <li><a href="/#tour">Tour</a></li>
+        <li><a href="{{ site.Params.registerURL }}">Live demo</a></li>
+        <li><a href="{{ $gh }}/releases">Releases</a></li>
+      </ul>
+    </div>
+    <div>
+      <h4>Docs</h4>
+      <ul>
+        <li><a href="{{ $gh }}#deployment">Deployment</a></li>
+        <li><a href="{{ $gh }}/blob/master/docs/data-architecture.md">Data architecture</a></li>
+        <li><a href="{{ $gh }}/blob/master/docs/ssh-credential-handling.md">SSH &amp; credentials</a></li>
+        <li><a href="{{ $gh }}/blob/master/docs/mongodb-upgrade.md">MongoDB upgrades</a></li>
+      </ul>
+    </div>
+    <div>
+      <h4>Get it</h4>
+      <ul>
+        <li><a href="{{ $gh }}">GitHub</a></li>
+        <li><a href="{{ site.Params.ghcrURL }}">GHCR</a></li>
+        <li><a href="{{ site.Params.dockerHubURL }}">Docker Hub</a></li>
+        <li><a href="/#contact">Contact</a></li>
+      </ul>
+    </div>
+    <div class="legal">
+      <span>© 2023-{{ now.Year }} Isaac Behrens. Released under the <a href="{{ $gh }}/blob/master/LICENSE.md">MIT License</a>.</span>
+      <span>site <code>v{{ $version }}</code></span>
+    </div>
+  </div>
+</footer>

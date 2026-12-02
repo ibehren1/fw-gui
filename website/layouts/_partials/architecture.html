@@ -1,0 +1,80 @@
+{{- $a := hugo.Data.sections.architecture -}}
+<section id="architecture" class="alt">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="kicker">Architecture</span>
+      <h2>Small, boring, auditable.</h2>
+      <p>One Python process and one database. No agent on the firewall, no cloud service in the path: FW-GUI talks to VyOS over SSH, the same way you do.</p>
+    </div>
+    <div class="arch">
+      <div class="arch-svg reveal">
+        <svg viewBox="0 0 640 420" role="img" aria-labelledby="arch-title">
+          <title id="arch-title">The browser reaches FW-GUI through a TLS reverse proxy. FW-GUI (Flask on Waitress) keeps everything in MongoDB and connects to VyOS over SSH with Paramiko. Graylog and S3 backups are optional.</title>
+          <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="#5b636e"/></marker></defs>
+          <g font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12">
+            <g stroke="#5b636e" stroke-width="1.5" fill="none" marker-end="url(#ar)">
+              <path d="M110 62 H186"/>
+              <path d="M310 62 H366"/>
+              <path d="M450 104 V156"/>
+              <path d="M360 228 H244"/>
+              <path d="M540 228 H556"/>
+              <path d="M450 296 V338"/>
+            </g>
+            <rect x="20" y="36" width="90" height="52" rx="4" fill="#1f2328" stroke="#3a3f47"/>
+            <text x="65" y="66" fill="#eef0f3" text-anchor="middle" font-weight="600">Browser</text>
+
+            <rect x="190" y="36" width="120" height="52" rx="4" fill="#1f2328" stroke="#3a3f47"/>
+            <text x="250" y="58" fill="#eef0f3" text-anchor="middle" font-weight="600">Reverse proxy</text>
+            <text x="250" y="75" fill="#848b96" text-anchor="middle" font-size="10.5">TLS · e.g. Nginx PM</text>
+
+            <rect x="370" y="20" width="160" height="84" rx="4" fill="#211f17" stroke="#ffbf12"/>
+            <text x="450" y="46" fill="#ffbf12" text-anchor="middle" font-weight="700">FW-GUI container</text>
+            <text x="450" y="66" fill="#d6d9de" text-anchor="middle" font-size="11">Flask · Waitress :8080</text>
+            <text x="450" y="84" fill="#848b96" text-anchor="middle" font-size="10.5">Jinja2 · plain JS · uv</text>
+
+            <rect x="360" y="160" width="180" height="136" rx="4" fill="#1b1e22" stroke="#3a3f47"/>
+            <text x="450" y="182" fill="#eef0f3" text-anchor="middle" font-weight="600">package/</text>
+            <g font-family="JetBrains Mono, SF Mono, Menlo, monospace" font-size="10.5" fill="#b5bac2">
+              <text x="376" y="206">generate_config</text>
+              <text x="376" y="224">config_session</text>
+              <text x="376" y="242">config_import · set_merge</text>
+              <text x="376" y="260">visualize_functions</text>
+              <text x="376" y="278">host_key_store</text>
+            </g>
+
+            <rect x="96" y="186" width="144" height="84" rx="4" fill="#1f2328" stroke="#4cc38a"/>
+            <text x="168" y="210" fill="#4cc38a" text-anchor="middle" font-weight="700">MongoDB</text>
+            <g font-family="JetBrains Mono, SF Mono, Menlo, monospace" font-size="10" fill="#848b96" text-anchor="middle">
+              <text x="168" y="230">configs · snapshots</text>
+              <text x="168" y="246">users · sessions</text>
+              <text x="168" y="262">keys · instance</text>
+            </g>
+            <text x="302" y="220" fill="#848b96" text-anchor="middle" font-size="10">PyMongo</text>
+
+            <rect x="560" y="198" width="72" height="60" rx="4" fill="#1f2328" stroke="#f0565c"/>
+            <text x="596" y="224" fill="#f0565c" text-anchor="middle" font-weight="700">VyOS</text>
+            <text x="596" y="242" fill="#848b96" text-anchor="middle" font-size="10">SSH · vbash</text>
+            <text x="596" y="188" fill="#848b96" text-anchor="middle" font-size="10">Paramiko</text>
+
+            <rect x="370" y="342" width="160" height="56" rx="4" fill="#1f2328" stroke="#3a3f47" stroke-dasharray="4 4"/>
+            <text x="450" y="366" fill="#eef0f3" text-anchor="middle" font-weight="600">Optional</text>
+            <text x="450" y="384" fill="#848b96" text-anchor="middle" font-size="10.5">Graylog API · S3 backups</text>
+          </g>
+        </svg>
+      </div>
+      <div class="arch-list">
+        {{- range $i, $p := $a.points }}
+        <div class="arch-item reveal"><span class="n">0{{ add $i 1 }}</span><div><h3>{{ $p.title }}</h3><p>{{ $p.text | markdownify }}</p></div></div>
+        {{- end }}
+      </div>
+    </div>
+    <div class="modules reveal">
+      {{- range $a.modules }}
+      <div class="module"><code>{{ .name }}</code><p>{{ .text | markdownify }}</p></div>
+      {{- end }}
+    </div>
+    <div class="chips reveal">
+      {{- range $a.stack }}<span class="chip">{{ . }}</span>{{ end }}
+    </div>
+  </div>
+</section>

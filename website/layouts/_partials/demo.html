@@ -1,0 +1,16 @@
+<section id="demo" class="flush">
+  <div class="wrap">
+    <div class="cta reveal">
+      <div>
+        <span class="kicker">Live demo</span>
+        <h2>Kick the tires. No install.</h2>
+        <p class="sub">The demo is a full FW-GUI instance. Register an account, run Quick start, and open Visualize.</p>
+        <a class="btn btn-primary" href="{{ site.Params.registerURL }}"><svg aria-hidden="true"><use href="#i-play"/></svg>Open demo.fw-gui.com</a>
+        <p class="note"><b>Shared public instance.</b> Data may be reset at any time. Don't reuse a real password, and don't point it at a production firewall.</p>
+      </div>
+      <ol>
+        {{- range hugo.Data.sections.demo.steps }}<li><span>{{ . | markdownify }}</span></li>{{ end }}
+      </ol>
+    </div>
+  </div>
+</section>
