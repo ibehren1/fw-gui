@@ -23,7 +23,7 @@ build:
 	docker run --rm -v "$(CURDIR)":/project $(HUGO) --minify --gc --panicOnWarning
 
 test:
-	node --test tests/
+	node --test tests/*.test.mjs
 
 image:
 	docker build -t $(IMAGE) .
