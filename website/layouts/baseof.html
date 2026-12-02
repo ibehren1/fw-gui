@@ -15,8 +15,8 @@
   <meta property="og:title" content="{{ site.Title }}">
   <meta property="og:description" content="{{ site.Params.description }}">
   <meta property="og:url" content="{{ .Permalink }}">
-  {{- with resources.Get "images/fw-gui_interface_8.png" }}
-  {{- $og := .Resize "1200x webp q80" }}
+  {{- with resources.Get "images/screens/visualize-flow.png" }}
+  {{- $og := .Resize "1200x jpg q82" }}
   <meta property="og:image" content="{{ $og.Permalink }}">
   <meta name="twitter:card" content="summary_large_image">
   {{- end }}
