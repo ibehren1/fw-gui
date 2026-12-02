@@ -1,0 +1,51 @@
+# Product tour. tabs: large screenshots behind tab buttons; thumbs: the row
+# of smaller screenshots below. image paths are under assets/.
+# Screenshots come from tools/screenshots (fictional edge-fw-01 config).
+tabs:
+  - id: flow
+    label: Packet flow
+    url: demo.fw-gui.com/visualize
+    image: images/screens/visualize-flow.png
+    title: Packet flow.
+    text: Interfaces into the filter hooks, the chain each rule jumps to, rule by rule, and the groups the rules use. The chain nothing jumps to is flagged.
+  - id: zones
+    label: Zone matrix
+    url: demo.fw-gui.com/visualize
+    image: images/screens/visualize-zones.png
+    title: Zone matrix.
+    text: Who can talk to whom, worked out from the rules and each interface's subnets. Click a cell to see why.
+  - id: refs
+    label: Reference map
+    url: demo.fw-gui.com/visualize
+    image: images/screens/visualize-refs.png
+    title: Reference map.
+    text: What depends on what. Orphan chains and unused groups stand out.
+  - id: sankey
+    label: Rule sankey
+    url: demo.fw-gui.com/visualize
+    image: images/screens/visualize-sankey.png
+    title: Rule sankey.
+    text: Interfaces flow into the chains they jump to, then split by what each rule does.
+  - id: import
+    label: Import report
+    url: demo.fw-gui.com/import_config
+    image: images/screens/import-report.png
+    title: Import report.
+    text: What came in, what was kept verbatim as extra configuration, and the check that a push would send exactly the firewall's current rules.
+  - id: setmerge
+    label: Add set commands
+    url: demo.fw-gui.com/set_commands_preview
+    image: images/screens/set-merge.png
+    title: Add set commands.
+    text: Pasted set firewall lines, previewed as the exact commands a push gains or loses, before anything is saved.
+thumbs:
+  - image: images/screens/start.png
+    label: Getting started
+  - image: images/screens/filters.png
+    label: Filters
+  - image: images/screens/groups.png
+    label: Groups
+  - image: images/screens/interfaces.png
+    label: Interfaces
+  - image: images/screens/push.png
+    label: Push to firewall

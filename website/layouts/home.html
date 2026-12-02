@@ -1,4 +1,8 @@
 {{ define "main" }}
+  {{- /* Fail the build, not the page, if the content files are missing. */}}
+  {{- range slice "features" "tour" "sections" }}
+    {{- if not (index hugo.Data .) }}{{ errorf "website/data/%s.yaml is missing or empty" . }}{{ end }}
+  {{- end }}
   {{ partial "hero.html" . }}
   {{ partial "features.html" . }}
   {{ partial "tour.html" . }}

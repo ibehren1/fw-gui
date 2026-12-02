@@ -1,0 +1,40 @@
+# Feature cards, in display order. text is Markdown (inline code allowed).
+# wide: true spans two columns and shows `image` beside the text.
+- icon: import
+  title: Import a running firewall
+  text: Over SSH or by pasting `show configuration json`. A self-check proves a push would send exactly the rules already on the box.
+- icon: rocket
+  title: Quick start
+  text: A ready-made WAN/LAN policy for IPv4 and IPv6, and a Getting started page that tracks the build order and your progress.
+- icon: layers
+  title: Chains, filters & groups
+  text: Compact rule tables with the default action as the last row. Hover a group to see its members. Reorder, duplicate, renumber.
+- icon: graph
+  title: Visualize the whole policy
+  text: Packet flow, reference map, a zone matrix that tells you who can talk to whom (and why), and a rule sankey. Overlay real log hits from Graylog. Export as SVG.
+  wide: true
+  image: images/fw-gui_visualize.gif
+  alt: The four Visualize views, animated
+- icon: diff
+  title: Diff before you commit
+  text: View Diffs runs your change in a real configure session and shows exactly what would change. Rejected lines come back with VyOS's own error.
+- icon: term
+  title: Operational commands
+  text: Run `show` commands from the browser. Tables become sortable; `show firewall` gets per-rule counters, the change since the last run, and last-used times.
+- icon: paste
+  title: Add set commands
+  tag: "4.4"
+  text: Paste `set firewall` lines into an existing config. Merged the way VyOS would, previewed first, snapshotted before it's written.
+- icon: logs
+  title: Graylog log hits
+  tag: "4.4"
+  text: See which rules your traffic actually hits. A plain syslog input is enough; no extractors to configure.
+- icon: snap
+  title: Many configs, snapshots & diffs
+  text: Manage a configuration per firewall. Tag snapshots with a reason, compare any two, roll back; loading one snapshots the working copy first.
+- icon: branch
+  title: VyOS rolling features
+  text: Target stable or a rolling build per config. Newer features such as rule last-used are only generated when your build supports them.
+- icon: cloud
+  title: Backups
+  text: Local and S3 backups, plus an automatic weekly full backup with retention, set up from Admin Settings.

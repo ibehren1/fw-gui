@@ -1,0 +1,156 @@
+# Smaller content blocks for the landing page. Markdown allowed in text.
+hero:
+  eyebrow_tag: New in 4.4
+  eyebrow: Graylog log hits & Add set commands
+  title: See your VyOS firewall.
+  title_hl: Then change it safely.
+  lede: FW-GUI is a self-hosted web app for building, visualizing and pushing VyOS firewall rules. Import the firewall you run today, see who can reach what, preview the exact diff, and commit over SSH.
+
+stats:
+  - value: 4 views
+    label: flow, map, zone matrix, sankey
+  - value: IPv4 + IPv6
+    label: side by side, one config
+  - value: Stable & rolling
+    label: VyOS 1.4, 1.5 and daily builds
+  - value: One container
+    label: amd64 & arm64, plus MongoDB
+  - value: Open source
+    label: MIT licensed, self-hosted
+
+architecture:
+  points:
+    - title: Structured config, not text
+      text: Each firewall is a MongoDB document with IPv4 and IPv6 roots. `generate_config` renders it to VyOS `set` commands; anything FW-GUI doesn't model is kept verbatim as extra configuration.
+    - title: One configure session
+      text: View Diffs and Commit run as a single vbash script over Paramiko, with a marker per line. VyOS exits 0 even when it rejects a line, so FW-GUI reads the output and refuses to commit on any error.
+    - title: Judgment in Python, drawing in JS
+      text: Zone verdicts, orphan detection and group resolution are computed and unit-tested server-side; the browser only lays out and draws.
+  modules:
+    - name: generate_config
+      text: Data model to VyOS `set firewall` commands.
+    - name: config_session
+      text: The diff/commit script, line safety checks and output parsing.
+    - name: config_import
+      text: "`show configuration json` to a config document, with a round-trip self-check."
+    - name: set_merge
+      text: Pasted `set` lines merged the way VyOS would.
+    - name: visualize_functions
+      text: The model behind the four Visualize views.
+    - name: host_key_store
+      text: SSH host key pinning on first use.
+  stack: [Python 3.14, Flask, Waitress, MongoDB 8, PyMongo, Paramiko, Flask-Login, bcrypt, Fernet, Jinja2, plain JS, uv, Docker, Helm, pytest, Bandit]
+
+security:
+  cards:
+    - icon: pin
+      title: Host key pinning
+      text: The first connection pins the firewall's SSH host key. A changed key is refused before any credentials are sent.
+    - icon: key
+      title: Keys the server can't read
+      text: SSH keys are Fernet-encrypted at upload. The encryption key is shown to you once and never stored.
+    - icon: lock
+      title: Hardened accounts
+      text: bcrypt password hashes, server-side sessions, accounts disabled rather than deleted, and a switch to close registration.
+    - icon: eye
+      title: Nothing sensitive logged
+      text: Device output from imports and address pulls is parsed in memory and never written to the logs.
+  sends:
+    - A random install ID and the FW-GUI version
+    - Deployment type, CPU architecture, Python and MongoDB versions
+    - Counts in ranges (e.g. `2-5`), never exact
+    - Yes/no flags for which features are in use
+  never:
+    - Usernames, emails, passwords or SSH keys
+    - Rule contents, or names of chains, groups and interfaces
+    - IP addresses or hostnames from your configurations
+
+vyos:
+  - release: VyOS 1.5 Stream
+    status: Primary target
+    class: tgt
+    notes: The current quarterly stream release; where development and testing are aimed.
+  - release: VyOS 1.5 rolling
+    status: Supported
+    class: ok
+    notes: Minimal testing, no known issues. Daily builds may be deprioritized.
+  - release: VyOS 1.4 Sagitta
+    status: Best effort
+    class: warn
+    notes: Designed for 1.4 and heavily tested in 2024. No known issues.
+  - release: VyOS 1.3 Equuleus
+    status: Untested
+    class: "no"
+    notes: Not supported.
+rolling: "**Rolling builds:** turn on *Target a VyOS rolling release* per configuration and pick the oldest build you run. Aug 2026+ builds unlock rule last-used tracking, and `show firewall … detail` then gets a sortable Last used column."
+
+deploy:
+  ticks:
+    - Multi-arch images on GHCR and Docker Hub
+    - Recommended Compose stack adds Nginx Proxy Manager for TLS
+    - Helm chart for Kubernetes
+    - Runs as an unprivileged user; all state in MongoDB
+  tabs:
+    - id: compose
+      label: Compose
+      lang: yaml
+      note: Minimal stack. Set a unique APP_SECRET_KEY first. The recommended stack, with Nginx Proxy Manager for TLS, is in the deployment guide.
+      code: |
+        services:
+          fw-gui:
+            image: ghcr.io/ibehren1/fw-gui:latest
+            depends_on: [mongodb]
+            environment:
+              - APP_SECRET_KEY=change-me  # e.g. openssl rand -hex 32
+              - MONGODB_URI=mongodb
+              - MONGODB_DATABASE=fwgui_database
+              - DISABLE_REGISTRATION=False
+            ports: ["8080:8080/tcp"]
+            restart: unless-stopped
+            volumes: [data:/opt/fw-gui/data]
+          mongodb:
+            image: mongo:8   # no ports: reachable only by fw-gui
+            restart: always
+            volumes: [mongo-data:/data/db, mongo-config:/data/configdb]
+        volumes: {data: {}, mongo-data: {}, mongo-config: {}}
+    - id: helm
+      label: Helm
+      lang: bash
+      note: Deploys FW-GUI and MongoDB with persistent volumes. Values are in chart/fw-gui/values.yaml.
+      code: |
+        git clone https://github.com/ibehren1/fw-gui.git
+        cd fw-gui
+        helm install fw-gui ./chart/fw-gui
+    - id: source
+      label: Source
+      lang: bash
+      note: Needs Python 3.14+ and a reachable MongoDB. Settings come from the environment or a .env file.
+      code: |
+        git clone https://github.com/ibehren1/fw-gui.git
+        cd fw-gui
+        cp examples/.env.prod .env   # set APP_SECRET_KEY, MONGODB_URI
+        uv sync
+        uv run python app.py
+
+demo:
+  steps:
+    - Register a username and password
+    - Create a configuration and run Quick start
+    - Explore chains, filters and the zone matrix
+    - Download the generated `.cfg`
+
+contact:
+  topics: [Question, Bug, Feature request, Other]
+  links:
+    - icon: chat
+      title: Browse issues
+      text: See if it's already been asked
+      url: https://github.com/ibehren1/fw-gui/issues
+    - icon: book
+      title: Documentation
+      text: Data architecture, SSH handling, restore, upgrades
+      url: https://github.com/ibehren1/fw-gui/tree/master/docs
+    - icon: gh
+      title: Source on GitHub
+      text: Star, fork, contribute
+      url: https://github.com/ibehren1/fw-gui
