@@ -1,4 +1,14 @@
-<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Screenshot" hidden>
-  <button type="button" aria-label="Close">×</button>
-  <figure><img alt=""><figcaption></figcaption></figure>
+{{- /* Screenshot overlay. It sits over the page (blurred behind it) as a
+       framed window, so it reads as "opened on top", not as a new page.
+       Back, Esc, the Close button or a click anywhere closes it. */ -}}
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-labelledby="lightbox-title" hidden>
+  <div class="lb-window">
+    <div class="lb-bar">
+      <span class="lb-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span class="lb-title" id="lightbox-title"></span>
+      <span class="lb-hint" aria-hidden="true"><kbd>Esc</kbd> or Back to close</span>
+      <button type="button" class="lb-close">Close <span aria-hidden="true">×</span></button>
+    </div>
+    <img alt="">
+  </div>
 </div>

@@ -308,12 +308,30 @@ footer .about p { color: var(--muted); font-size: 14px; margin-top: 14px; max-wi
 .legal { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 16px; border-top: 1px solid var(--line); padding-top: 24px; margin-top: 20px; font-size: 13px; color: var(--muted); }
 .legal code { color: var(--muted); }
 
-/* Lightbox */
-.lightbox { position: fixed; inset: 0; z-index: 100; background: rgba(8, 9, 11, 0.92); display: flex; align-items: center; justify-content: center; padding: 4vh 4vw; cursor: zoom-out; }
-.lightbox figure { margin: 0; text-align: center; }
-.lightbox img { max-width: 100%; max-height: 86vh; border: 1px solid var(--line-strong); border-radius: var(--r-lg); box-shadow: 0 30px 90px rgba(0, 0, 0, 0.7); }
-.lightbox figcaption { color: var(--muted); font-size: 14px; margin-top: 12px; }
-.lightbox button { position: absolute; top: 18px; right: 22px; background: var(--panel); border: 1px solid var(--line-strong); color: var(--heading); width: 40px; height: 40px; border-radius: 50%; font-size: 20px; cursor: pointer; }
+/* Lightbox: a framed window over the blurred page, so it reads as
+   "opened on top". The page stays faintly visible behind it. */
+.lightbox { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 6vh 6vw; cursor: zoom-out;
+  background: rgba(8, 9, 11, 0.6); -webkit-backdrop-filter: blur(6px) saturate(0.8); backdrop-filter: blur(6px) saturate(0.8);
+  opacity: 0; transition: opacity 0.16s ease; }
+.lightbox.show { opacity: 1; }
+.lb-window { display: flex; flex-direction: column; max-width: min(1600px, 100%); max-height: 100%; background: var(--panel); border: 1px solid var(--line-strong); border-radius: var(--r-lg); overflow: hidden;
+  box-shadow: 0 0 0 1px rgba(255, 191, 18, 0.12), 0 40px 120px rgba(0, 0, 0, 0.75);
+  transform: translateY(8px) scale(0.97); transition: transform 0.16s ease; }
+.lightbox.show .lb-window { transform: none; }
+.lb-bar { display: flex; align-items: center; gap: 14px; padding: 8px 8px 8px 14px; background: var(--panel-head); border-bottom: 1px solid var(--line); cursor: default; }
+.lb-dots { display: flex; gap: 7px; flex: none; }
+.lb-dots i { width: 11px; height: 11px; border-radius: 50%; background: #f0565c; }
+.lb-dots i:nth-child(2) { background: #f5c518; }
+.lb-dots i:nth-child(3) { background: #4cc38a; }
+.lb-title { flex: 1; min-width: 0; color: var(--heading); font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lb-hint { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+.lb-hint kbd { font: 11px var(--mono); color: var(--text); background: var(--chip-bg); border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: var(--r); padding: 1px 5px; }
+.lb-close { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; background: var(--hover); border: 1px solid var(--line-strong); color: var(--heading); border-radius: var(--r); font: 600 13px var(--font); cursor: pointer; }
+.lb-close:hover { border-color: var(--accent); color: var(--accent-hover); }
+.lb-close span { font-size: 17px; line-height: 1; }
+.lb-window img { display: block; max-width: 100%; max-height: calc(88vh - 48px); width: auto; height: auto; object-fit: contain; background: var(--bg); }
+@media (max-width: 760px) { .lb-hint { display: none; } .lightbox { padding: 3vh 3vw; } .lb-window img { max-height: calc(94vh - 48px); } }
+@media (prefers-reduced-motion: reduce) { .lightbox, .lb-window { transition: none; } }
 
 /* 404 */
 .notfound { min-height: 70vh; display: grid; place-items: center; text-align: center; padding: 80px 24px; }

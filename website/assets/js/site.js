@@ -50,25 +50,44 @@
     });
   });
 
-  // Lightbox for screenshots.
+  // Lightbox for screenshots. Opening it adds a history entry, so the
+  // browser's Back button closes it instead of leaving the site; closing it
+  // any other way (Close, Esc, a click) steps back over that entry too.
   var lb = $("#lightbox");
   if (lb) {
-    var lbImg = $("img", lb), lbCap = $("figcaption", lb), lastFocus = null;
-    var open = function (src, alt) {
+    var lbImg = $("img", lb), lbTitle = $("#lightbox-title"), lastFocus = null, pushed = false, hideTimer = null;
+    var reduceMotion = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    var show = function (src, alt) {
+      clearTimeout(hideTimer);
       lastFocus = document.activeElement;
-      lbImg.src = src; lbImg.alt = alt || ""; lbCap.textContent = alt || "";
+      lbImg.src = src; lbImg.alt = alt || ""; lbTitle.textContent = alt || "Screenshot";
       lb.hidden = false;
       document.body.classList.add("noscroll");
-      $("button", lb).focus();
+      // Next frame, so the open transition runs from the hidden state.
+      requestAnimationFrame(function () { lb.classList.add("show"); });
+      $(".lb-close", lb).focus();
+      if (window.history && history.pushState) {
+        history.pushState({ fwLightbox: true }, "");
+        pushed = true;
+      }
     };
-    var close = function () {
-      lb.hidden = true;
+    var hide = function () {
+      if (lb.hidden) return;
+      lb.classList.remove("show");
       document.body.classList.remove("noscroll");
-      lbImg.removeAttribute("src");
+      var done = function () { lb.hidden = true; lbImg.removeAttribute("src"); };
+      if (reduceMotion) done(); else hideTimer = setTimeout(done, 160);
       if (lastFocus) lastFocus.focus();
     };
+    // Close, Esc or a click: step back over our history entry; the popstate
+    // handler then hides the overlay.
+    var close = function () {
+      if (pushed && history.state && history.state.fwLightbox) history.back();
+      else hide();
+    };
+    window.addEventListener("popstate", function () { pushed = false; hide(); });
     $$("[data-full]").forEach(function (el) {
-      el.addEventListener("click", function () { open(el.getAttribute("data-full"), el.getAttribute("data-alt")); });
+      el.addEventListener("click", function () { show(el.getAttribute("data-full"), el.getAttribute("data-alt")); });
     });
     lb.addEventListener("click", close);
     document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !lb.hidden) close(); });
