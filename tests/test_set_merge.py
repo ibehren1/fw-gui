@@ -48,6 +48,10 @@ class TestParse:
         assert commands[1] == (("firewall", "ipv4", "name", "WAN"), None)
         assert commands[2] == (("firewall", "group", "address-group", "G"), None)
 
+    def test_unquoted_flowtable_offload_is_a_value(self):
+        commands, _ = parse_set_lines("set firewall flowtable FT0 offload software\n")
+        assert commands == [(("firewall", "flowtable", "FT0", "offload"), "software")]
+
     def test_skipped_lines(self):
         commands, skipped = parse_set_lines(
             "# a comment\n\n"
@@ -177,6 +181,26 @@ class TestMerge:
         merged, report = merge_set_commands(doc, commands)
         assert report["added"] == [] and report["changed"] == []
         assert report["lines_added"] == report["lines_removed"] == []
+
+    def test_flowtable_stays_modelled(self, example):
+        # generate_config writes `offload software` unquoted; the rebuild must
+        # still read it as the value, or every flowtable looks unmodelled.
+        example["flowtables"] = [{"name": "FT0", "description": "Offload", "interfaces": ["eth0", "eth1"]}]
+        merged, report = merge_set_commands(example, "set firewall group address-group A address '10.0.0.1'")
+        assert report["warnings"] == []
+        assert merged["flowtables"] == example["flowtables"]
+
+    def test_flowtable_change_is_merged(self, example):
+        example["flowtables"] = [{"name": "FT0", "description": "Offload", "interfaces": ["eth0", "eth1"]}]
+        merged, report = merge_set_commands(example, "\n".join([
+            "set firewall flowtable FT0 interface 'eth2'",
+            "set firewall flowtable FT0 description 'WAN fast path'",
+        ]))
+        assert report["warnings"] == []
+        assert merged["flowtables"] == [
+            {"name": "FT0", "description": "WAN fast path", "interfaces": ["eth0", "eth1", "eth2"]}
+        ]
+        assert not merged.get("extra-items")
 
     def test_nothing_to_apply(self, example):
         with pytest.raises(SetMergeError):
