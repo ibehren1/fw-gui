@@ -1,0 +1,8 @@
+{{- /* URL of the largest version of a screenshot, for the lightbox. Context: path under assets/. */ -}}
+{{- $img := resources.Get . -}}
+{{- if eq $img.MediaType.SubType "gif" -}}
+{{- return $img.RelPermalink -}}
+{{- else -}}
+{{- $w := cond (gt $img.Width 2000) 2000 $img.Width -}}
+{{- return ($img.Resize (printf "%dx webp q82" $w)).RelPermalink -}}
+{{- end -}}

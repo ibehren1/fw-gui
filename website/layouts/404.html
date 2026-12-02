@@ -1,0 +1,14 @@
+{{ define "title" }}Page not found · FW-GUI{{ end }}
+{{ define "main" }}
+<section class="notfound">
+  <div>
+    <div class="code">404</div>
+    <h1>Page not found</h1>
+    <p>That page doesn't exist. The whole site is one page.</p>
+    <div class="btn-row">
+      <a class="btn btn-primary" href="/">Back to fw-gui.com</a>
+      <a class="btn btn-ghost" href="{{ site.Params.registerURL }}">Try the demo</a>
+    </div>
+  </div>
+</section>
+{{ end }}

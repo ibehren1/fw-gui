@@ -1,7 +1,8 @@
 **/__pycache__/**
 .ipynb_checkpoints/
 app.log*
-data/
+# The app runtime data dir at the repo root only (not website/data).
+/data/
 dump/
 jupyter/
 reference/

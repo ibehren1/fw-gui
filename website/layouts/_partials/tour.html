@@ -1,0 +1,33 @@
+{{- $t := hugo.Data.tour -}}
+<section id="tour" class="alt">
+  <div class="wrap">
+    <div class="sec-head center reveal">
+      <span class="kicker">Product tour</span>
+      <h2>Built for people who live in the CLI.</h2>
+      <p>Dense tables, monospace where it matters, and a dark theme that matches your terminal. A light theme is one click away.</p>
+    </div>
+    <div class="tabs reveal" role="tablist" aria-label="Screens">
+      {{- range $i, $tab := $t.tabs }}
+      <button class="tab" type="button" role="tab" id="tab-{{ $tab.id }}" aria-controls="panel-{{ $tab.id }}" aria-selected="{{ if eq $i 0 }}true{{ else }}false{{ end }}"{{ if ne $i 0 }} tabindex="-1"{{ end }}>{{ $tab.label }}</button>
+      {{- end }}
+    </div>
+    <div class="reveal">
+      {{- range $i, $tab := $t.tabs }}
+      <div class="panel" id="panel-{{ $tab.id }}" role="tabpanel" aria-labelledby="tab-{{ $tab.id }}"{{ if ne $i 0 }} hidden{{ end }}>
+        <div class="browser">
+          <div class="browser-bar"><i></i><i></i><i></i><span class="url">{{ $tab.url }}</span></div>
+          <button class="zoomable" type="button" data-full="{{ partial "full.html" $tab.image }}" data-alt="{{ $tab.title }} {{ $tab.text }}">
+            {{ partial "img.html" (dict "src" $tab.image "alt" (printf "%s %s" $tab.title $tab.text) "sizes" "(max-width: 1180px) 100vw, 1132px") }}
+          </button>
+        </div>
+        <p class="cap"><b>{{ $tab.title }}</b> {{ $tab.text }}</p>
+      </div>
+      {{- end }}
+    </div>
+    <div class="thumbs reveal">
+      {{- range $t.thumbs }}
+      <button class="thumb" type="button" data-full="{{ partial "full.html" .image }}" data-alt="{{ .label }}">{{ partial "img.html" (dict "src" .image "alt" "" "sizes" "(max-width: 760px) 50vw, 220px") }}<span>{{ .label }}</span></button>
+      {{- end }}
+    </div>
+  </div>
+</section>

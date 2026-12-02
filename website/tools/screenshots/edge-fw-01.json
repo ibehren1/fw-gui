@@ -1,0 +1,552 @@
+{
+  "firewall": {
+    "global-options": {
+      "all-ping": "enable",
+      "log-martians": "disable",
+      "state-policy": {
+        "established": {
+          "action": "accept"
+        },
+        "related": {
+          "action": "accept"
+        },
+        "invalid": {
+          "action": "drop"
+        }
+      }
+    },
+    "flowtable": {
+      "FT_WAN_LAN": {
+        "description": "Offload WAN <> LAN",
+        "interface": [
+          "eth0",
+          "eth1"
+        ],
+        "offload": "software"
+      }
+    },
+    "group": {
+      "address-group": {
+        "MGMT_HOSTS": {
+          "description": "Jump hosts and NMS",
+          "address": [
+            "10.10.0.10",
+            "10.10.0.11",
+            "10.10.0.15"
+          ]
+        },
+        "WEB_SERVERS": {
+          "description": "Public web tier",
+          "address": [
+            "172.16.20.10",
+            "172.16.20.11"
+          ]
+        },
+        "DNS_SERVERS": {
+          "description": "Internal resolvers",
+          "address": [
+            "10.10.0.53",
+            "10.10.0.54"
+          ]
+        },
+        "NTP_SERVERS": {
+          "description": "Time sources",
+          "address": [
+            "10.10.0.123"
+          ]
+        }
+      },
+      "network-group": {
+        "LAN_NETS": {
+          "description": "Trusted networks",
+          "network": [
+            "10.10.0.0/24",
+            "10.99.0.0/24"
+          ]
+        },
+        "RFC1918": {
+          "description": "Private ranges",
+          "network": [
+            "10.0.0.0/8",
+            "172.16.0.0/12",
+            "192.168.0.0/16"
+          ]
+        },
+        "BLOCKLIST": {
+          "description": "Known bad networks",
+          "network": [
+            "198.51.100.0/24",
+            "192.0.2.128/25"
+          ]
+        }
+      },
+      "ipv6-address-group": {
+        "WEB6_SERVERS": {
+          "description": "Public web tier (IPv6)",
+          "address": [
+            "2001:db8:20::10",
+            "2001:db8:20::11"
+          ]
+        }
+      },
+      "ipv6-network-group": {
+        "LAN6_NETS": {
+          "description": "Trusted networks (IPv6)",
+          "network": [
+            "2001:db8:10::/64"
+          ]
+        }
+      },
+      "port-group": {
+        "WEB_PORTS": {
+          "description": "HTTP and HTTPS",
+          "port": [
+            "80",
+            "443"
+          ]
+        },
+        "MGMT_PORTS": {
+          "description": "SSH and HTTPS admin",
+          "port": [
+            "22",
+            "8443"
+          ]
+        }
+      },
+      "interface-group": {
+        "INSIDE_IFS": {
+          "description": "LAN and VPN",
+          "interface": [
+            "eth1",
+            "wg0"
+          ]
+        }
+      }
+    },
+    "ipv4": {
+      "forward": {
+        "filter": {
+          "default-action": "accept",
+          "description": "Forwarded traffic, jumps per interface",
+          "rule": {
+            "5": {
+              "action": "offload",
+              "description": "Fast path WAN <> LAN",
+              "offload-target": "FT_WAN_LAN",
+              "state": [
+                "established",
+                "related"
+              ],
+              "protocol": "tcp_udp"
+            },
+            "10": {
+              "action": "jump",
+              "description": "WAN inbound",
+              "inbound-interface": {
+                "name": "eth0"
+              },
+              "jump-target": "WAN_IN"
+            },
+            "20": {
+              "action": "jump",
+              "description": "DMZ outbound",
+              "inbound-interface": {
+                "name": "eth2"
+              },
+              "jump-target": "DMZ_IN"
+            },
+            "30": {
+              "action": "jump",
+              "description": "Guest outbound",
+              "inbound-interface": {
+                "name": "eth3"
+              },
+              "jump-target": "GUEST_IN"
+            }
+          }
+        }
+      },
+      "input": {
+        "filter": {
+          "default-action": "accept",
+          "description": "Traffic to the router",
+          "rule": {
+            "10": {
+              "action": "jump",
+              "description": "WAN to router",
+              "inbound-interface": {
+                "name": "eth0"
+              },
+              "jump-target": "WAN_LOCAL"
+            },
+            "20": {
+              "action": "jump",
+              "description": "Guest to router",
+              "inbound-interface": {
+                "name": "eth3"
+              },
+              "jump-target": "GUEST_LOCAL"
+            }
+          }
+        }
+      },
+      "name": {
+        "WAN_IN": {
+          "default-action": "drop",
+          "default-log": {},
+          "description": "Internet to inside",
+          "rule": {
+            "10": {
+              "action": "accept",
+              "description": "Allow established/related",
+              "state": [
+                "established",
+                "related"
+              ]
+            },
+            "20": {
+              "action": "drop",
+              "description": "Drop invalid",
+              "state": [
+                "invalid"
+              ]
+            },
+            "30": {
+              "action": "drop",
+              "description": "Drop blocklisted sources",
+              "source": {
+                "group": {
+                  "network-group": "BLOCKLIST"
+                }
+              },
+              "log": {}
+            },
+            "40": {
+              "action": "accept",
+              "description": "Web to DMZ",
+              "protocol": "tcp",
+              "destination": {
+                "group": {
+                  "address-group": "WEB_SERVERS",
+                  "port-group": "WEB_PORTS"
+                }
+              },
+              "state": [
+                "new"
+              ]
+            }
+          }
+        },
+        "WAN_LOCAL": {
+          "default-action": "drop",
+          "description": "Internet to router",
+          "rule": {
+            "10": {
+              "action": "accept",
+              "description": "Allow established/related",
+              "state": [
+                "established",
+                "related"
+              ]
+            },
+            "20": {
+              "action": "drop",
+              "description": "Drop invalid",
+              "state": [
+                "invalid"
+              ]
+            },
+            "30": {
+              "action": "accept",
+              "description": "Allow ping",
+              "protocol": "icmp",
+              "icmp": {
+                "type-name": "echo-request"
+              }
+            },
+            "40": {
+              "action": "accept",
+              "description": "WireGuard",
+              "protocol": "udp",
+              "destination": {
+                "port": "51820"
+              }
+            }
+          }
+        },
+        "DMZ_IN": {
+          "default-action": "accept",
+          "description": "DMZ outbound",
+          "rule": {
+            "10": {
+              "action": "accept",
+              "description": "Allow established/related",
+              "state": [
+                "established",
+                "related"
+              ]
+            },
+            "20": {
+              "action": "accept",
+              "description": "DNS to resolvers",
+              "protocol": "tcp_udp",
+              "destination": {
+                "port": "53",
+                "group": {
+                  "address-group": "DNS_SERVERS"
+                }
+              }
+            },
+            "30": {
+              "action": "accept",
+              "description": "NTP",
+              "protocol": "udp",
+              "destination": {
+                "port": "123",
+                "group": {
+                  "address-group": "NTP_SERVERS"
+                }
+              }
+            },
+            "40": {
+              "action": "drop",
+              "description": "No DMZ to private ranges",
+              "destination": {
+                "group": {
+                  "network-group": "RFC1918"
+                }
+              },
+              "log": {}
+            }
+          }
+        },
+        "GUEST_IN": {
+          "default-action": "accept",
+          "description": "Guest Wi-Fi: internet only",
+          "rule": {
+            "10": {
+              "action": "accept",
+              "description": "Allow established/related",
+              "state": [
+                "established",
+                "related"
+              ]
+            },
+            "20": {
+              "action": "reject",
+              "description": "No guest to private ranges",
+              "destination": {
+                "group": {
+                  "network-group": "RFC1918"
+                }
+              }
+            }
+          }
+        },
+        "GUEST_LOCAL": {
+          "default-action": "drop",
+          "description": "Guest to router: DHCP and DNS only",
+          "rule": {
+            "10": {
+              "action": "accept",
+              "description": "Allow established/related",
+              "state": [
+                "established",
+                "related"
+              ]
+            },
+            "20": {
+              "action": "accept",
+              "description": "DHCP",
+              "protocol": "udp",
+              "destination": {
+                "port": "67"
+              }
+            },
+            "30": {
+              "action": "accept",
+              "description": "DNS",
+              "protocol": "tcp_udp",
+              "destination": {
+                "port": "53"
+              }
+            }
+          }
+        },
+        "MGMT_LOCAL": {
+          "default-action": "drop",
+          "description": "Management access (not yet wired to a filter)",
+          "rule": {
+            "10": {
+              "action": "accept",
+              "description": "SSH and HTTPS from management",
+              "protocol": "tcp",
+              "source": {
+                "group": {
+                  "address-group": "MGMT_HOSTS"
+                }
+              },
+              "destination": {
+                "group": {
+                  "port-group": "MGMT_PORTS"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "ipv6": {
+      "forward": {
+        "filter": {
+          "default-action": "accept",
+          "description": "Forwarded traffic, jumps per interface",
+          "rule": {
+            "10": {
+              "action": "jump",
+              "description": "WAN inbound",
+              "inbound-interface": {
+                "name": "eth0"
+              },
+              "jump-target": "WAN6_IN"
+            }
+          }
+        }
+      },
+      "input": {
+        "filter": {
+          "default-action": "accept",
+          "description": "Traffic to the router",
+          "rule": {
+            "10": {
+              "action": "jump",
+              "description": "WAN to router",
+              "inbound-interface": {
+                "name": "eth0"
+              },
+              "jump-target": "WAN6_LOCAL"
+            }
+          }
+        }
+      },
+      "name": {
+        "WAN6_IN": {
+          "default-action": "drop",
+          "description": "Internet to inside (IPv6)",
+          "rule": {
+            "10": {
+              "action": "accept",
+              "description": "Allow established/related",
+              "state": [
+                "established",
+                "related"
+              ]
+            },
+            "20": {
+              "action": "drop",
+              "description": "Drop invalid",
+              "state": [
+                "invalid"
+              ]
+            },
+            "30": {
+              "action": "accept",
+              "description": "ICMPv6",
+              "protocol": "ipv6-icmp"
+            },
+            "40": {
+              "action": "accept",
+              "description": "Web to DMZ",
+              "protocol": "tcp",
+              "destination": {
+                "group": {
+                  "address-group": "WEB6_SERVERS",
+                  "port-group": "WEB_PORTS"
+                }
+              }
+            }
+          }
+        },
+        "WAN6_LOCAL": {
+          "default-action": "drop",
+          "description": "Internet to router (IPv6)",
+          "rule": {
+            "10": {
+              "action": "accept",
+              "description": "Allow established/related",
+              "state": [
+                "established",
+                "related"
+              ]
+            },
+            "20": {
+              "action": "drop",
+              "description": "Drop invalid",
+              "state": [
+                "invalid"
+              ]
+            },
+            "30": {
+              "action": "accept",
+              "description": "ICMPv6",
+              "protocol": "ipv6-icmp"
+            },
+            "40": {
+              "action": "accept",
+              "description": "DHCPv6 client",
+              "protocol": "udp",
+              "destination": {
+                "port": "546"
+              },
+              "source": {
+                "port": "547"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "interfaces": {
+    "ethernet": {
+      "eth0": {
+        "description": "WAN - Example ISP",
+        "address": [
+          "203.0.113.2/29",
+          "2001:db8:0:1::2/64"
+        ]
+      },
+      "eth1": {
+        "description": "LAN",
+        "address": [
+          "10.10.0.1/24",
+          "2001:db8:10::1/64"
+        ]
+      },
+      "eth2": {
+        "description": "DMZ",
+        "address": [
+          "172.16.20.1/24",
+          "2001:db8:20::1/64"
+        ]
+      },
+      "eth3": {
+        "description": "Guest Wi-Fi",
+        "address": [
+          "10.30.0.1/24"
+        ]
+      }
+    },
+    "wireguard": {
+      "wg0": {
+        "description": "Road warrior VPN",
+        "address": [
+          "10.99.0.1/24"
+        ]
+      }
+    },
+    "loopback": {
+      "lo": {}
+    }
+  }
+}

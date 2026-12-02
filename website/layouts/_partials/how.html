@@ -1,0 +1,36 @@
+<section id="how">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="kicker">How it works</span>
+      <h2>Model, preview, commit.</h2>
+      <p>FW-GUI keeps your policy as structured data, generates the VyOS commands, and talks to the firewall in one configure session over SSH. Nothing is committed unless the firewall accepted every line.</p>
+    </div>
+    <div class="steps">
+      <div class="step reveal">
+        <h3>Model the policy</h3>
+        <p>Interfaces, groups, chains and filters in forms and tables, or imported from the device.</p>
+<pre class="mini-term"><span class="c"># chain WAN-IN, rule 10</span>
+<span class="k">action</span>   accept
+<span class="k">state</span>    established related
+<span class="k">log</span>      disable</pre>
+      </div>
+      <div class="step reveal">
+        <h3>View the diff</h3>
+        <p>Runs <code>compare</code> in a real configure session, then discards it.</p>
+<pre class="mini-term"><span class="c">[edit firewall ipv4 name WAN-IN]</span>
+<span class="add">+ rule 20 {</span>
+<span class="add">+     action accept</span>
+<span class="add">+     destination { port 443 }</span>
+<span class="add">+ }</span></pre>
+      </div>
+      <div class="step reveal">
+        <h3>Commit</h3>
+        <p>Commits and saves only if every line was accepted and something changed.</p>
+<pre class="mini-term"><span class="c">host key SHA256:9f2c…e1 matches pin</span>
+<span class="add">✓ 12 lines accepted, 0 rejected</span>
+<span class="add">✓ commit</span>
+<span class="add">✓ save</span></pre>
+      </div>
+    </div>
+  </div>
+</section>

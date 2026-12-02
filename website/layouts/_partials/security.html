@@ -1,0 +1,20 @@
+{{- $s := hugo.Data.sections.security -}}
+<section id="security">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="kicker">Security</span>
+      <h2>Your firewall's keys stay yours.</h2>
+      <p>FW-GUI holds credentials to your network edge, and it was designed around that fact.</p>
+    </div>
+    <div class="sec-grid">
+      {{- range $s.cards }}
+      <div class="sec-card reveal"><div class="icon ok"><svg aria-hidden="true"><use href="#i-{{ .icon }}"/></svg></div><h3>{{ .title }}</h3><p>{{ .text }}</p></div>
+      {{- end }}
+    </div>
+    <div class="telemetry reveal">
+      <div class="box"><h3>Anonymous telemetry sends</h3><ul>{{ range $s.sends }}<li>{{ . | markdownify }}</li>{{ end }}</ul></div>
+      <div class="box never"><h3>Never sent</h3><ul>{{ range $s.never }}<li>{{ . | markdownify }}</li>{{ end }}</ul></div>
+    </div>
+    <p class="note">Details: <a href="{{ site.Params.githubURL }}/blob/master/docs/ssh-credential-handling.md">SSH, password, key &amp; cookie handling</a> · <a href="{{ site.Params.githubURL }}/blob/master/docs/data-architecture.md#10-telemetry">telemetry payload</a></p>
+  </div>
+</section>

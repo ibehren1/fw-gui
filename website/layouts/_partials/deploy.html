@@ -1,0 +1,33 @@
+{{- $d := hugo.Data.sections.deploy -}}
+<section id="deploy">
+  <div class="wrap deploy">
+    <div class="reveal">
+      <span class="kicker">Deploy</span>
+      <h2>Self-host it in five minutes.</h2>
+      <p class="sub">One container plus MongoDB. Runs on a Raspberry Pi or a Kubernetes cluster.</p>
+      <ul class="ticks">
+        {{- range $d.ticks }}<li>{{ . }}</li>{{ end }}
+      </ul>
+      <div class="btn-row">
+        <a class="btn btn-ghost btn-sm" href="{{ site.Params.githubURL }}#deployment"><svg aria-hidden="true"><use href="#i-book"/></svg>Deployment guide</a>
+        <a class="btn btn-ghost btn-sm" href="{{ site.Params.ghcrURL }}"><svg aria-hidden="true"><use href="#i-box"/></svg>Container images</a>
+      </div>
+    </div>
+    <div class="term reveal">
+      <div class="term-tabs">
+        <div role="tablist" aria-label="Install method">
+          {{- range $i, $t := $d.tabs }}
+          <button type="button" role="tab" id="dtab-{{ $t.id }}" aria-controls="deploy-{{ $t.id }}" aria-selected="{{ if eq $i 0 }}true{{ else }}false{{ end }}"{{ if ne $i 0 }} tabindex="-1"{{ end }}>{{ $t.label }}</button>
+          {{- end }}
+        </div>
+        <button class="copy" type="button" data-copy-active>Copy</button>
+      </div>
+      {{- range $i, $t := $d.tabs }}
+      <div id="deploy-{{ $t.id }}" role="tabpanel" aria-labelledby="dtab-{{ $t.id }}"{{ if ne $i 0 }} hidden{{ end }}>
+        {{ transform.Highlight (strings.TrimRight "\n" $t.code) $t.lang "" }}
+        <p class="note">{{ $t.note }}</p>
+      </div>
+      {{- end }}
+    </div>
+  </div>
+</section>

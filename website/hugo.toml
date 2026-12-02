@@ -1,0 +1,33 @@
+# Hugo configuration for https://fw-gui.com (a single landing page).
+baseURL = "https://fw-gui.com/"
+locale = "en-US"
+title = "FW-GUI: visual firewall management for VyOS"
+disableKinds = ["taxonomy", "term", "RSS", "section"]
+enableRobotsTXT = true
+
+[params]
+  description = "Build, visualize, diff and commit VyOS firewall rules from a web interface. Open source, self-hosted, one container plus MongoDB."
+  repo = "ibehren1/fw-gui"
+  githubURL = "https://github.com/ibehren1/fw-gui"
+  demoURL = "https://demo.fw-gui.com"
+  registerURL = "https://demo.fw-gui.com/user_registration"
+  ghcrImage = "ghcr.io/ibehren1/fw-gui"
+  ghcrURL = "https://github.com/ibehren1/fw-gui/pkgs/container/fw-gui"
+  dockerHubURL = "https://hub.docker.com/r/ibehren1/fw-gui"
+  issueTemplate = "website-contact.md"
+  # The contact form keeps the generated issue URL under this many characters.
+  issueURLMax = 8000
+
+[markup.highlight]
+  noClasses = false
+
+[minify.tdewolff.html]
+  keepWhitespace = false
+  keepQuotes = true
+
+[server]
+  # Mirror the production CSP locally so `make serve` catches inline code.
+  [[server.headers]]
+    for = "/**"
+    [server.headers.values]
+      Content-Security-Policy = "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; form-action https://github.com; frame-ancestors 'none'"
