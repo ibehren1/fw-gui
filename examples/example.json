@@ -1,239 +1,1742 @@
 {
     "version": "1",
-    "ipv4": {
-        "chains": {
-            "WAN_LOCAL": {
-                "rule-order": [
-                    "10",
-                    "20"
-                ],
-                "10": {
-                    "description": "Allow established/related.",
-                    "action": "accept",
-                    "dest_address": "",
-                    "dest_address_type": "address",
-                    "dest_port": "",
-                    "dest_port_type": "port",
-                    "source_address": "",
-                    "source_address_type": "address",
-                    "source_port": "",
-                    "source_port_type": "port",
-                    "protocol": "",
-                    "state_est": true,
-                    "state_rel": true
-                },
-                "20": {
-                    "description": "Drop invalid.",
-                    "logging": true,
-                    "action": "drop",
-                    "dest_address": "",
-                    "dest_address_type": "address",
-                    "dest_port": "",
-                    "dest_port_type": "port",
-                    "source_address": "",
-                    "source_address_type": "address",
-                    "source_port": "",
-                    "source_port_type": "port",
-                    "protocol": "",
-                    "state_inv": true
-                },
-                "default": {
-                    "description": "WAN inbound to localhost.",
-                    "default_action": "drop"
-                }
-            },
-            "WAN_IN": {
-                "rule-order": [
-                    "10",
-                    "20"
-                ],
-                "20": {
-                    "description": "Drop invalid.",
-                    "logging": true,
-                    "action": "drop",
-                    "dest_address": "",
-                    "dest_address_type": "address",
-                    "dest_port": "",
-                    "dest_port_type": "port",
-                    "source_address": "",
-                    "source_address_type": "address",
-                    "source_port": "",
-                    "source_port_type": "port",
-                    "protocol": "",
-                    "state_inv": true
-                },
-                "10": {
-                    "description": "Allow established/related.",
-                    "action": "accept",
-                    "dest_address": "",
-                    "dest_address_type": "address",
-                    "dest_port": "",
-                    "dest_port_type": "port",
-                    "source_address": "",
-                    "source_address_type": "address",
-                    "source_port": "",
-                    "source_port_type": "port",
-                    "protocol": "",
-                    "state_est": true,
-                    "state_rel": true
-                },
-                "default": {
-                    "description": "WAN inbound to LAN.",
-                    "default_action": "drop"
-                }
-            }
+    "interfaces": [
+        {
+            "name": "eth0",
+            "description": "WAN (internet)",
+            "type": "public_wan",
+            "addresses": [
+                "dhcp",
+                "dhcpv6"
+            ]
         },
+        {
+            "name": "eth1",
+            "description": "DMZ (public web servers)",
+            "type": "dmz",
+            "addresses": [
+                "10.10.10.1/24",
+                "2001:db8:100:10::1/64"
+            ]
+        },
+        {
+            "name": "eth2",
+            "description": "Server LAN",
+            "type": "lan",
+            "addresses": [
+                "10.20.20.1/24",
+                "2001:db8:100:20::1/64"
+            ]
+        },
+        {
+            "name": "eth3",
+            "description": "Home LAN",
+            "type": "lan",
+            "addresses": [
+                "10.30.30.1/24",
+                "2001:db8:100:30::1/64"
+            ]
+        },
+        {
+            "name": "eth4",
+            "description": "IoT LAN",
+            "type": "custom",
+            "type_label": "IoT",
+            "type_color": "brown",
+            "addresses": [
+                "10.40.40.1/24",
+                "2001:db8:100:40::1/64"
+            ]
+        },
+        {
+            "name": "eth5",
+            "description": "Guest LAN (untrusted)",
+            "type": "custom",
+            "type_label": "Guest",
+            "type_color": "pink",
+            "addresses": [
+                "10.50.50.1/24",
+                "2001:db8:100:50::1/64"
+            ]
+        },
+        {
+            "name": "wg0",
+            "description": "WireGuard remote access",
+            "type": "custom",
+            "type_label": "VPN",
+            "type_color": "blue",
+            "addresses": [
+                "10.99.99.1/24",
+                "2001:db8:100:99::1/64"
+            ]
+        }
+    ],
+    "flowtables": [
+        {
+            "name": "FT_LAN",
+            "description": "Software fast path between the WAN and the busy LANs",
+            "interfaces": [
+                "eth0",
+                "eth2",
+                "eth3"
+            ]
+        }
+    ],
+    "extra-items": [
+        "set firewall global-options syn-cookies 'enable'",
+        "set firewall global-options log-martians 'enable'",
+        "set firewall global-options receive-redirects 'disable'",
+        "set firewall global-options ipv6-receive-redirects 'disable'",
+        "set firewall global-options send-redirects 'disable'"
+    ],
+    "ipv4": {
         "groups": {
-            "DNS_Servers": {
-                "group_desc": "DNS_Servers",
+            "NET_SERVER": {
+                "group_desc": "Server LAN subnet",
+                "group_type": "network-group",
+                "group_value": [
+                    "10.20.20.0/24"
+                ]
+            },
+            "NET_HOME": {
+                "group_desc": "Home LAN subnet",
+                "group_type": "network-group",
+                "group_value": [
+                    "10.30.30.0/24"
+                ]
+            },
+            "NET_IOT": {
+                "group_desc": "IoT LAN subnet",
+                "group_type": "network-group",
+                "group_value": [
+                    "10.40.40.0/24"
+                ]
+            },
+            "NET_VPN": {
+                "group_desc": "WireGuard remote access subnet",
+                "group_type": "network-group",
+                "group_value": [
+                    "10.99.99.0/24"
+                ]
+            },
+            "NET_INTERNAL": {
+                "group_desc": "Private and site address space; never reachable from Guest",
+                "group_type": "network-group",
+                "group_value": [
+                    "10.0.0.0/8",
+                    "172.16.0.0/12",
+                    "192.168.0.0/16",
+                    "100.64.0.0/10",
+                    "169.254.0.0/16"
+                ]
+            },
+            "DMZ_WEB": {
+                "group_desc": "Public web servers in the DMZ",
                 "group_type": "address-group",
                 "group_value": [
-                    "10.53.53.53"
+                    "10.10.10.10",
+                    "10.10.10.11"
                 ]
             },
-            "DNS_Port": {
-                "group_desc": "DNS_Port",
-                "group_type": "port-group",
+            "SRV_DNS": {
+                "group_desc": "Internal DNS resolver",
+                "group_type": "address-group",
                 "group_value": [
-                    "53"
+                    "10.20.20.53"
                 ]
             },
-            "SSH_Port": {
-                "group_desc": "SSH_Port",
-                "group_type": "port-group",
+            "SRV_NAS": {
+                "group_desc": "File server / NAS",
+                "group_type": "address-group",
                 "group_value": [
-                    "22"
+                    "10.20.20.20"
                 ]
             },
-            "Web_Ports": {
-                "group_desc": "Web_Ports",
+            "SRV_DB": {
+                "group_desc": "Database backing the DMZ web servers",
+                "group_type": "address-group",
+                "group_value": [
+                    "10.20.20.30"
+                ]
+            },
+            "SRV_HA": {
+                "group_desc": "Home automation hub (MQTT broker)",
+                "group_type": "address-group",
+                "group_value": [
+                    "10.20.20.40"
+                ]
+            },
+            "P_WEB": {
+                "group_desc": "HTTP and HTTPS",
                 "group_type": "port-group",
                 "group_value": [
                     "80",
                     "443"
                 ]
+            },
+            "P_DNS": {
+                "group_desc": "DNS",
+                "group_type": "port-group",
+                "group_value": [
+                    "53"
+                ]
+            },
+            "P_NTP": {
+                "group_desc": "NTP",
+                "group_type": "port-group",
+                "group_value": [
+                    "123"
+                ]
+            },
+            "P_SSH": {
+                "group_desc": "SSH",
+                "group_type": "port-group",
+                "group_value": [
+                    "22"
+                ]
+            },
+            "P_FILE": {
+                "group_desc": "SMB and NFS",
+                "group_type": "port-group",
+                "group_value": [
+                    "445",
+                    "2049"
+                ]
+            },
+            "P_DB": {
+                "group_desc": "PostgreSQL",
+                "group_type": "port-group",
+                "group_value": [
+                    "5432"
+                ]
+            },
+            "P_MQTT": {
+                "group_desc": "MQTT and MQTT over TLS",
+                "group_type": "port-group",
+                "group_value": [
+                    "1883",
+                    "8883"
+                ]
+            },
+            "P_DHCP": {
+                "group_desc": "DHCP server",
+                "group_type": "port-group",
+                "group_value": [
+                    "67"
+                ]
+            },
+            "P_WIREGUARD": {
+                "group_desc": "WireGuard listen port",
+                "group_type": "port-group",
+                "group_value": [
+                    "51820"
+                ]
+            },
+            "IOT_CLOUD": {
+                "group_desc": "Cloud services the IoT devices are allowed to reach",
+                "group_type": "domain-group",
+                "group_value": [
+                    "api.example-iot.com",
+                    "firmware.example-iot.com"
+                ]
+            },
+            "ADMIN_DEVICES": {
+                "group_desc": "Admin laptops on the Home LAN (SSH to servers and the firewall)",
+                "group_type": "mac-group",
+                "group_value": [
+                    "02:00:00:00:30:01",
+                    "02:00:00:00:30:02"
+                ]
+            },
+            "INTERNAL_IFACES": {
+                "group_desc": "Every internal interface",
+                "group_type": "interface-group",
+                "group_value": [
+                    "eth1",
+                    "eth2",
+                    "eth3",
+                    "eth4",
+                    "eth5",
+                    "wg0"
+                ]
+            }
+        },
+        "chains": {
+            "WAN_IN": {
+                "rule-order": [
+                    "10",
+                    "20",
+                    "30"
+                ],
+                "default": {
+                    "description": "WAN to internal networks",
+                    "default_action": "drop",
+                    "default_logging": true
+                },
+                "10": {
+                    "description": "Allow established/related",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_est": true,
+                    "state_rel": true
+                },
+                "20": {
+                    "description": "Drop invalid",
+                    "action": "drop",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_inv": true,
+                    "logging": true
+                },
+                "30": {
+                    "description": "Allow web to the DMZ web servers",
+                    "action": "accept",
+                    "dest_address": "DMZ_WEB",
+                    "dest_address_type": "address_group",
+                    "dest_port": "P_WEB",
+                    "dest_port_type": "port_group",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "tcp",
+                    "state_new": true,
+                    "last_used": true
+                }
+            },
+            "WAN_LOCAL": {
+                "rule-order": [
+                    "10",
+                    "20",
+                    "30",
+                    "40"
+                ],
+                "default": {
+                    "description": "WAN to the firewall",
+                    "default_action": "drop",
+                    "default_logging": true
+                },
+                "10": {
+                    "description": "Allow established/related",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_est": true,
+                    "state_rel": true
+                },
+                "20": {
+                    "description": "Drop invalid",
+                    "action": "drop",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_inv": true,
+                    "logging": true
+                },
+                "30": {
+                    "description": "Allow ping (enable if wanted)",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "icmp",
+                    "rule_disable": true
+                },
+                "40": {
+                    "description": "Allow WireGuard VPN",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "P_WIREGUARD",
+                    "dest_port_type": "port_group",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "udp",
+                    "last_used": true
+                }
+            },
+            "DMZ_IN": {
+                "rule-order": [
+                    "10",
+                    "20",
+                    "30",
+                    "40",
+                    "50",
+                    "60",
+                    "70"
+                ],
+                "default": {
+                    "description": "DMZ to other networks",
+                    "default_action": "drop",
+                    "default_logging": true
+                },
+                "10": {
+                    "description": "Allow established/related",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_est": true,
+                    "state_rel": true
+                },
+                "20": {
+                    "description": "Drop invalid",
+                    "action": "drop",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_inv": true,
+                    "logging": true
+                },
+                "30": {
+                    "description": "Allow DMZ web to the database",
+                    "action": "accept",
+                    "dest_address": "SRV_DB",
+                    "dest_address_type": "address_group",
+                    "dest_port": "P_DB",
+                    "dest_port_type": "port_group",
+                    "source_address": "DMZ_WEB",
+                    "source_address_type": "address_group",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "tcp"
+                },
+                "40": {
+                    "description": "Allow DNS to the internal resolver",
+                    "action": "accept",
+                    "dest_address": "SRV_DNS",
+                    "dest_address_type": "address_group",
+                    "dest_port": "P_DNS",
+                    "dest_port_type": "port_group",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "tcp_udp"
+                },
+                "50": {
+                    "description": "Block everything else internal",
+                    "action": "drop",
+                    "dest_address": "NET_INTERNAL",
+                    "dest_address_type": "network_group",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "logging": true
+                },
+                "60": {
+                    "description": "Allow web out (updates)",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "P_WEB",
+                    "dest_port_type": "port_group",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "tcp"
+                },
+                "70": {
+                    "description": "Allow NTP out",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "P_NTP",
+                    "dest_port_type": "port_group",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "udp"
+                }
+            },
+            "DMZ_LOCAL": {
+                "rule-order": [
+                    "10",
+                    "20",
+                    "30"
+                ],
+                "default": {
+                    "description": "DMZ to the firewall",
+                    "default_action": "drop",
+                    "default_logging": true
+                },
+                "10": {
+                    "description": "Allow established/related",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_est": true,
+                    "state_rel": true
+                },
+                "20": {
+                    "description": "Drop invalid",
+                    "action": "drop",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_inv": true,
+                    "logging": true
+                },
+                "30": {
+                    "description": "Allow ping",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "icmp"
+                }
+            },
+            "SERVER_IN": {
+                "rule-order": [
+                    "10",
+                    "20",
+                    "30",
+                    "40",
+                    "50"
+                ],
+                "default": {
+                    "description": "Server LAN to other networks",
+                    "default_action": "drop",
+                    "default_logging": false
+                },
+                "10": {
+                    "description": "Allow established/related",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_est": true,
+                    "state_rel": true
+                },
+                "20": {
+                    "description": "Drop invalid",
+                    "action": "drop",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_inv": true,
+                    "logging": true
+                },
+                "30": {
+                    "description": "Allow the automation hub to control IoT",
+                    "action": "accept",
+                    "dest_address": "NET_IOT",
+                    "dest_address_type": "network_group",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "SRV_HA",
+                    "source_address_type": "address_group",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": ""
+                },
+                "40": {
+                    "description": "Block everything else internal",
+                    "action": "drop",
+                    "dest_address": "NET_INTERNAL",
+                    "dest_address_type": "network_group",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "logging": true
+                },
+                "50": {
+                    "description": "Allow internet",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": ""
+                }
+            },
+            "SERVER_LOCAL": {
+                "rule-order": [
+                    "10",
+                    "20",
+                    "30",
+                    "40"
+                ],
+                "default": {
+                    "description": "Server LAN to the firewall",
+                    "default_action": "drop",
+                    "default_logging": true
+                },
+                "10": {
+                    "description": "Allow established/related",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_est": true,
+                    "state_rel": true
+                },
+                "20": {
+                    "description": "Drop invalid",
+                    "action": "drop",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_inv": true,
+                    "logging": true
+                },
+                "30": {
+                    "description": "Allow ping",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "icmp"
+                },
+                "40": {
+                    "description": "Allow NTP",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "P_NTP",
+                    "dest_port_type": "port_group",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "udp"
+                }
+            },
+            "HOME_IN": {
+                "rule-order": [
+                    "10",
+                    "20",
+                    "30",
+                    "40",
+                    "50",
+                    "60",
+                    "70",
+                    "80",
+                    "90",
+                    "100"
+                ],
+                "default": {
+                    "description": "Home LAN to other networks",
+                    "default_action": "drop",
+                    "default_logging": false
+                },
+                "10": {
+                    "description": "Allow established/related",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_est": true,
+                    "state_rel": true
+                },
+                "20": {
+                    "description": "Drop invalid",
+                    "action": "drop",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_inv": true,
+                    "logging": true
+                },
+                "30": {
+                    "description": "Allow DNS to the internal resolver",
+                    "action": "accept",
+                    "dest_address": "SRV_DNS",
+                    "dest_address_type": "address_group",
+                    "dest_port": "P_DNS",
+                    "dest_port_type": "port_group",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "tcp_udp"
+                },
+                "40": {
+                    "description": "Allow file shares on the NAS",
+                    "action": "accept",
+                    "dest_address": "SRV_NAS",
+                    "dest_address_type": "address_group",
+                    "dest_port": "P_FILE",
+                    "dest_port_type": "port_group",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "tcp"
+                },
+                "50": {
+                    "description": "Allow web apps on the Server LAN",
+                    "action": "accept",
+                    "dest_address": "NET_SERVER",
+                    "dest_address_type": "network_group",
+                    "dest_port": "P_WEB",
+                    "dest_port_type": "port_group",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "tcp"
+                },
+                "60": {
+                    "description": "Allow admin SSH to the Server LAN",
+                    "action": "accept",
+                    "dest_address": "NET_SERVER",
+                    "dest_address_type": "network_group",
+                    "dest_port": "P_SSH",
+                    "dest_port_type": "port_group",
+                    "source_address": "ADMIN_DEVICES",
+                    "source_address_type": "mac_group",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "tcp",
+                    "logging": true
+                },
+                "70": {
+                    "description": "Allow the DMZ web servers",
+                    "action": "accept",
+                    "dest_address": "DMZ_WEB",
+                    "dest_address_type": "address_group",
+                    "dest_port": "P_WEB",
+                    "dest_port_type": "port_group",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "tcp"
+                },
+                "80": {
+                    "description": "Allow managing IoT devices",
+                    "action": "accept",
+                    "dest_address": "NET_IOT",
+                    "dest_address_type": "network_group",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": ""
+                },
+                "90": {
+                    "description": "Block everything else internal",
+                    "action": "drop",
+                    "dest_address": "NET_INTERNAL",
+                    "dest_address_type": "network_group",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "logging": true
+                },
+                "100": {
+                    "description": "Allow internet",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": ""
+                }
+            },
+            "HOME_LOCAL": {
+                "rule-order": [
+                    "10",
+                    "20",
+                    "30",
+                    "40",
+                    "50",
+                    "60"
+                ],
+                "default": {
+                    "description": "Home LAN to the firewall",
+                    "default_action": "drop",
+                    "default_logging": true
+                },
+                "10": {
+                    "description": "Allow established/related",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_est": true,
+                    "state_rel": true
+                },
+                "20": {
+                    "description": "Drop invalid",
+                    "action": "drop",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_inv": true,
+                    "logging": true
+                },
+                "30": {
+                    "description": "Allow ping",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "icmp"
+                },
+                "40": {
+                    "description": "Allow DHCP",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "P_DHCP",
+                    "dest_port_type": "port_group",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "udp"
+                },
+                "50": {
+                    "description": "Allow NTP",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "P_NTP",
+                    "dest_port_type": "port_group",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "udp"
+                },
+                "60": {
+                    "description": "Allow admin SSH to the firewall",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "P_SSH",
+                    "dest_port_type": "port_group",
+                    "source_address": "ADMIN_DEVICES",
+                    "source_address_type": "mac_group",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "tcp",
+                    "logging": true,
+                    "last_used": true
+                }
+            },
+            "IOT_IN": {
+                "rule-order": [
+                    "10",
+                    "20",
+                    "30",
+                    "40",
+                    "50"
+                ],
+                "default": {
+                    "description": "IoT LAN to other networks",
+                    "default_action": "drop",
+                    "default_logging": true
+                },
+                "10": {
+                    "description": "Allow established/related",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_est": true,
+                    "state_rel": true
+                },
+                "20": {
+                    "description": "Drop invalid",
+                    "action": "drop",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_inv": true,
+                    "logging": true
+                },
+                "30": {
+                    "description": "Allow DNS to the internal resolver",
+                    "action": "accept",
+                    "dest_address": "SRV_DNS",
+                    "dest_address_type": "address_group",
+                    "dest_port": "P_DNS",
+                    "dest_port_type": "port_group",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "tcp_udp"
+                },
+                "40": {
+                    "description": "Allow MQTT to the automation hub",
+                    "action": "accept",
+                    "dest_address": "SRV_HA",
+                    "dest_address_type": "address_group",
+                    "dest_port": "P_MQTT",
+                    "dest_port_type": "port_group",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "tcp"
+                },
+                "50": {
+                    "description": "Allow HTTPS to the vendor cloud",
+                    "action": "accept",
+                    "dest_address": "IOT_CLOUD",
+                    "dest_address_type": "domain_group",
+                    "dest_port": "443",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "tcp"
+                }
+            },
+            "IOT_LOCAL": {
+                "rule-order": [
+                    "10",
+                    "20",
+                    "30",
+                    "40"
+                ],
+                "default": {
+                    "description": "IoT LAN to the firewall",
+                    "default_action": "drop",
+                    "default_logging": true
+                },
+                "10": {
+                    "description": "Allow established/related",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_est": true,
+                    "state_rel": true
+                },
+                "20": {
+                    "description": "Drop invalid",
+                    "action": "drop",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_inv": true,
+                    "logging": true
+                },
+                "30": {
+                    "description": "Allow DHCP",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "P_DHCP",
+                    "dest_port_type": "port_group",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "udp"
+                },
+                "40": {
+                    "description": "Allow NTP",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "P_NTP",
+                    "dest_port_type": "port_group",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "udp"
+                }
+            },
+            "GUEST_IN": {
+                "rule-order": [
+                    "10",
+                    "20",
+                    "30",
+                    "40"
+                ],
+                "default": {
+                    "description": "Guest LAN to other networks",
+                    "default_action": "drop",
+                    "default_logging": false
+                },
+                "10": {
+                    "description": "Allow established/related",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_est": true,
+                    "state_rel": true
+                },
+                "20": {
+                    "description": "Drop invalid",
+                    "action": "drop",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_inv": true,
+                    "logging": true
+                },
+                "30": {
+                    "description": "Block all internal networks",
+                    "action": "reject",
+                    "dest_address": "NET_INTERNAL",
+                    "dest_address_type": "network_group",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "logging": true
+                },
+                "40": {
+                    "description": "Allow internet",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": ""
+                }
+            },
+            "GUEST_LOCAL": {
+                "rule-order": [
+                    "10",
+                    "20",
+                    "30"
+                ],
+                "default": {
+                    "description": "Guest LAN to the firewall",
+                    "default_action": "drop",
+                    "default_logging": true
+                },
+                "10": {
+                    "description": "Allow established/related",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_est": true,
+                    "state_rel": true
+                },
+                "20": {
+                    "description": "Drop invalid",
+                    "action": "drop",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_inv": true,
+                    "logging": true
+                },
+                "30": {
+                    "description": "Allow DHCP",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "P_DHCP",
+                    "dest_port_type": "port_group",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "udp"
+                }
+            },
+            "GUEST_OUT": {
+                "rule-order": [
+                    "10",
+                    "20"
+                ],
+                "default": {
+                    "description": "Traffic into the Guest LAN: replies only",
+                    "default_action": "drop",
+                    "default_logging": true
+                },
+                "10": {
+                    "description": "Allow established/related",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_est": true,
+                    "state_rel": true
+                },
+                "20": {
+                    "description": "Drop invalid",
+                    "action": "drop",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_inv": true,
+                    "logging": true
+                }
+            },
+            "VPN_IN": {
+                "rule-order": [
+                    "10",
+                    "20",
+                    "30",
+                    "40"
+                ],
+                "default": {
+                    "description": "VPN to other networks",
+                    "default_action": "drop",
+                    "default_logging": true
+                },
+                "10": {
+                    "description": "Allow established/related",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_est": true,
+                    "state_rel": true
+                },
+                "20": {
+                    "description": "Drop invalid",
+                    "action": "drop",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_inv": true,
+                    "logging": true
+                },
+                "30": {
+                    "description": "Allow the Server LAN",
+                    "action": "accept",
+                    "dest_address": "NET_SERVER",
+                    "dest_address_type": "network_group",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "last_used": true
+                },
+                "40": {
+                    "description": "Allow the Home LAN",
+                    "action": "accept",
+                    "dest_address": "NET_HOME",
+                    "dest_address_type": "network_group",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "last_used": true
+                }
+            },
+            "VPN_LOCAL": {
+                "rule-order": [
+                    "10",
+                    "20",
+                    "30",
+                    "40"
+                ],
+                "default": {
+                    "description": "VPN to the firewall",
+                    "default_action": "drop",
+                    "default_logging": true
+                },
+                "10": {
+                    "description": "Allow established/related",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_est": true,
+                    "state_rel": true
+                },
+                "20": {
+                    "description": "Drop invalid",
+                    "action": "drop",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_inv": true,
+                    "logging": true
+                },
+                "30": {
+                    "description": "Allow ping",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "icmp"
+                },
+                "40": {
+                    "description": "Allow SSH to the firewall",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "P_SSH",
+                    "dest_port_type": "port_group",
+                    "source_address": "NET_VPN",
+                    "source_address_type": "network_group",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "tcp",
+                    "logging": true
+                }
+            },
+            "LOCAL_OUT": {
+                "rule-order": [
+                    "10"
+                ],
+                "default": {
+                    "description": "Firewall to the internet",
+                    "default_action": "accept",
+                    "default_logging": false
+                },
+                "10": {
+                    "description": "Drop invalid",
+                    "action": "drop",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_inv": true,
+                    "logging": true
+                }
             }
         },
         "filters": {
             "input": {
                 "rule-order": [
-                    "10"
+                    "10",
+                    "20",
+                    "30",
+                    "40",
+                    "50",
+                    "60",
+                    "70"
                 ],
-                "description": "Input Filter",
+                "description": "Traffic to the firewall",
                 "default-action": "accept",
                 "log": false,
                 "rules": {
                     "10": {
-                        "ip_version": "ipv4",
-                        "filter": "input",
                         "fw_chain": "WAN_LOCAL",
-                        "description": "WAN LOCAL",
+                        "description": "WAN_LOCAL (inbound eth0)",
                         "action": "jump",
                         "interface": "eth0",
-                        "direction": "inbound"
+                        "direction": "inbound",
+                        "ip_version": "ipv4",
+                        "filter": "input"
+                    },
+                    "20": {
+                        "fw_chain": "DMZ_LOCAL",
+                        "description": "DMZ_LOCAL (inbound eth1)",
+                        "action": "jump",
+                        "interface": "eth1",
+                        "direction": "inbound",
+                        "ip_version": "ipv4",
+                        "filter": "input"
+                    },
+                    "30": {
+                        "fw_chain": "SERVER_LOCAL",
+                        "description": "SERVER_LOCAL (inbound eth2)",
+                        "action": "jump",
+                        "interface": "eth2",
+                        "direction": "inbound",
+                        "ip_version": "ipv4",
+                        "filter": "input"
+                    },
+                    "40": {
+                        "fw_chain": "HOME_LOCAL",
+                        "description": "HOME_LOCAL (inbound eth3)",
+                        "action": "jump",
+                        "interface": "eth3",
+                        "direction": "inbound",
+                        "ip_version": "ipv4",
+                        "filter": "input"
+                    },
+                    "50": {
+                        "fw_chain": "IOT_LOCAL",
+                        "description": "IOT_LOCAL (inbound eth4)",
+                        "action": "jump",
+                        "interface": "eth4",
+                        "direction": "inbound",
+                        "ip_version": "ipv4",
+                        "filter": "input"
+                    },
+                    "60": {
+                        "fw_chain": "GUEST_LOCAL",
+                        "description": "GUEST_LOCAL (inbound eth5)",
+                        "action": "jump",
+                        "interface": "eth5",
+                        "direction": "inbound",
+                        "ip_version": "ipv4",
+                        "filter": "input"
+                    },
+                    "70": {
+                        "fw_chain": "VPN_LOCAL",
+                        "description": "VPN_LOCAL (inbound wg0)",
+                        "action": "jump",
+                        "interface": "wg0",
+                        "direction": "inbound",
+                        "ip_version": "ipv4",
+                        "filter": "input"
                     }
                 }
             },
             "forward": {
                 "rule-order": [
+                    "5",
+                    "10",
+                    "20",
+                    "30",
+                    "40",
+                    "50",
+                    "60",
+                    "70",
+                    "80"
+                ],
+                "description": "Traffic through the firewall",
+                "default-action": "drop",
+                "log": true,
+                "rules": {
+                    "5": {
+                        "fw_chain": "FT_LAN",
+                        "description": "Fast path for established flows",
+                        "action": "offload",
+                        "ip_version": "ipv4",
+                        "filter": "forward"
+                    },
+                    "10": {
+                        "fw_chain": "GUEST_OUT",
+                        "description": "Nothing may open connections into Guest",
+                        "action": "jump",
+                        "interface": "eth5",
+                        "direction": "outbound",
+                        "ip_version": "ipv4",
+                        "filter": "forward"
+                    },
+                    "20": {
+                        "fw_chain": "WAN_IN",
+                        "description": "WAN_IN (inbound eth0)",
+                        "action": "jump",
+                        "interface": "eth0",
+                        "direction": "inbound",
+                        "ip_version": "ipv4",
+                        "filter": "forward"
+                    },
+                    "30": {
+                        "fw_chain": "DMZ_IN",
+                        "description": "DMZ_IN (inbound eth1)",
+                        "action": "jump",
+                        "interface": "eth1",
+                        "direction": "inbound",
+                        "ip_version": "ipv4",
+                        "filter": "forward"
+                    },
+                    "40": {
+                        "fw_chain": "SERVER_IN",
+                        "description": "SERVER_IN (inbound eth2)",
+                        "action": "jump",
+                        "interface": "eth2",
+                        "direction": "inbound",
+                        "ip_version": "ipv4",
+                        "filter": "forward"
+                    },
+                    "50": {
+                        "fw_chain": "HOME_IN",
+                        "description": "HOME_IN (inbound eth3)",
+                        "action": "jump",
+                        "interface": "eth3",
+                        "direction": "inbound",
+                        "ip_version": "ipv4",
+                        "filter": "forward"
+                    },
+                    "60": {
+                        "fw_chain": "IOT_IN",
+                        "description": "IOT_IN (inbound eth4)",
+                        "action": "jump",
+                        "interface": "eth4",
+                        "direction": "inbound",
+                        "ip_version": "ipv4",
+                        "filter": "forward"
+                    },
+                    "70": {
+                        "fw_chain": "GUEST_IN",
+                        "description": "GUEST_IN (inbound eth5)",
+                        "action": "jump",
+                        "interface": "eth5",
+                        "direction": "inbound",
+                        "ip_version": "ipv4",
+                        "filter": "forward"
+                    },
+                    "80": {
+                        "fw_chain": "VPN_IN",
+                        "description": "VPN_IN (inbound wg0)",
+                        "action": "jump",
+                        "interface": "wg0",
+                        "direction": "inbound",
+                        "ip_version": "ipv4",
+                        "filter": "forward"
+                    }
+                }
+            },
+            "output": {
+                "rule-order": [
                     "10"
                 ],
-                "description": "Forward Filter",
+                "description": "Traffic from the firewall",
                 "default-action": "accept",
                 "log": false,
                 "rules": {
                     "10": {
-                        "ip_version": "ipv4",
-                        "filter": "forward",
-                        "fw_chain": "WAN_IN",
-                        "description": "WAN IN",
+                        "fw_chain": "LOCAL_OUT",
+                        "description": "LOCAL_OUT (outbound eth0)",
                         "action": "jump",
                         "interface": "eth0",
-                        "direction": "inbound"
+                        "direction": "outbound",
+                        "ip_version": "ipv4",
+                        "filter": "output"
                     }
                 }
             }
         }
     },
     "ipv6": {
-        "chains": {
-            "WAN_LOCAL": {
-                "rule-order": [
-                    "10",
-                    "20",
-                    "30"
-                ],
-                "10": {
-                    "description": "Allow established/related.",
-                    "action": "accept",
-                    "dest_address": "",
-                    "dest_address_type": "address",
-                    "dest_port": "",
-                    "dest_port_type": "port",
-                    "source_address": "",
-                    "source_address_type": "address",
-                    "source_port": "",
-                    "source_port_type": "port",
-                    "protocol": "",
-                    "state_est": true,
-                    "state_rel": true
-                },
-                "20": {
-                    "description": "Drop invalid.",
-                    "logging": true,
-                    "action": "drop",
-                    "dest_address": "",
-                    "dest_address_type": "address",
-                    "dest_port": "",
-                    "dest_port_type": "port",
-                    "source_address": "",
-                    "source_address_type": "address",
-                    "source_port": "",
-                    "source_port_type": "port",
-                    "protocol": "",
-                    "state_inv": true
-                },
-                "default": {
-                    "description": "WAN inbound to localhost.",
-                    "default_action": "drop"
-                },
-                "30": {
-                    "description": "Allow ICMP.",
-                    "action": "accept",
-                    "dest_address": "",
-                    "dest_address_type": "address",
-                    "dest_port": "",
-                    "dest_port_type": "port",
-                    "source_address": "",
-                    "source_address_type": "address",
-                    "source_port": "",
-                    "source_port_type": "port",
-                    "protocol": "icmp"
-                }
+        "groups": {
+            "NET_SERVER": {
+                "group_desc": "Server LAN subnet",
+                "group_type": "network-group",
+                "group_value": [
+                    "2001:db8:100:20::/64"
+                ]
             },
+            "NET_HOME": {
+                "group_desc": "Home LAN subnet",
+                "group_type": "network-group",
+                "group_value": [
+                    "2001:db8:100:30::/64"
+                ]
+            },
+            "NET_IOT": {
+                "group_desc": "IoT LAN subnet",
+                "group_type": "network-group",
+                "group_value": [
+                    "2001:db8:100:40::/64"
+                ]
+            },
+            "NET_VPN": {
+                "group_desc": "WireGuard remote access subnet",
+                "group_type": "network-group",
+                "group_value": [
+                    "2001:db8:100:99::/64"
+                ]
+            },
+            "NET_INTERNAL": {
+                "group_desc": "Private and site address space; never reachable from Guest",
+                "group_type": "network-group",
+                "group_value": [
+                    "fc00::/7",
+                    "fe80::/10",
+                    "2001:db8:100::/48"
+                ]
+            },
+            "DMZ_WEB": {
+                "group_desc": "Public web servers in the DMZ",
+                "group_type": "address-group",
+                "group_value": [
+                    "2001:db8:100:10::10",
+                    "2001:db8:100:10::11"
+                ]
+            },
+            "SRV_DNS": {
+                "group_desc": "Internal DNS resolver",
+                "group_type": "address-group",
+                "group_value": [
+                    "2001:db8:100:20::53"
+                ]
+            },
+            "SRV_NAS": {
+                "group_desc": "File server / NAS",
+                "group_type": "address-group",
+                "group_value": [
+                    "2001:db8:100:20::20"
+                ]
+            },
+            "SRV_DB": {
+                "group_desc": "Database backing the DMZ web servers",
+                "group_type": "address-group",
+                "group_value": [
+                    "2001:db8:100:20::30"
+                ]
+            },
+            "SRV_HA": {
+                "group_desc": "Home automation hub (MQTT broker)",
+                "group_type": "address-group",
+                "group_value": [
+                    "2001:db8:100:20::40"
+                ]
+            }
+        },
+        "chains": {
             "WAN_IN": {
                 "rule-order": [
                     "10",
                     "20",
                     "30"
                 ],
-                "20": {
-                    "description": "Drop invalid.",
-                    "logging": true,
-                    "action": "drop",
-                    "dest_address": "",
-                    "dest_address_type": "address",
-                    "dest_port": "",
-                    "dest_port_type": "port",
-                    "source_address": "",
-                    "source_address_type": "address",
-                    "source_port": "",
-                    "source_port_type": "port",
-                    "protocol": "",
-                    "state_inv": true
+                "default": {
+                    "description": "WAN to internal networks",
+                    "default_action": "drop",
+                    "default_logging": true
                 },
                 "10": {
-                    "description": "Allow established/related.",
+                    "description": "Allow established/related",
                     "action": "accept",
                     "dest_address": "",
                     "dest_address_type": "address",
@@ -247,12 +1750,276 @@
                     "state_est": true,
                     "state_rel": true
                 },
-                "default": {
-                    "description": "WAN inbound to LAN.",
-                    "default_action": "drop"
+                "20": {
+                    "description": "Drop invalid",
+                    "action": "drop",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_inv": true,
+                    "logging": true
                 },
                 "30": {
-                    "description": "Allow ICMP.",
+                    "description": "Allow web to the DMZ web servers",
+                    "action": "accept",
+                    "dest_address": "DMZ_WEB",
+                    "dest_address_type": "address_group",
+                    "dest_port": "P_WEB",
+                    "dest_port_type": "port_group",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "tcp",
+                    "state_new": true,
+                    "last_used": true
+                }
+            },
+            "WAN_LOCAL": {
+                "rule-order": [
+                    "10",
+                    "20",
+                    "30",
+                    "40",
+                    "50"
+                ],
+                "default": {
+                    "description": "WAN to the firewall",
+                    "default_action": "drop",
+                    "default_logging": true
+                },
+                "10": {
+                    "description": "Allow established/related",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_est": true,
+                    "state_rel": true
+                },
+                "20": {
+                    "description": "Drop invalid",
+                    "action": "drop",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_inv": true,
+                    "logging": true
+                },
+                "30": {
+                    "description": "Allow ICMPv6 (needed for IPv6)",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "icmp"
+                },
+                "40": {
+                    "description": "Allow DHCPv6 replies",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "546",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "udp"
+                },
+                "50": {
+                    "description": "Allow WireGuard VPN",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "P_WIREGUARD",
+                    "dest_port_type": "port_group",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "udp",
+                    "last_used": true
+                }
+            },
+            "DMZ_IN": {
+                "rule-order": [
+                    "10",
+                    "20",
+                    "30",
+                    "40",
+                    "50",
+                    "60",
+                    "70"
+                ],
+                "default": {
+                    "description": "DMZ to other networks",
+                    "default_action": "drop",
+                    "default_logging": true
+                },
+                "10": {
+                    "description": "Allow established/related",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_est": true,
+                    "state_rel": true
+                },
+                "20": {
+                    "description": "Drop invalid",
+                    "action": "drop",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_inv": true,
+                    "logging": true
+                },
+                "30": {
+                    "description": "Allow DMZ web to the database",
+                    "action": "accept",
+                    "dest_address": "SRV_DB",
+                    "dest_address_type": "address_group",
+                    "dest_port": "P_DB",
+                    "dest_port_type": "port_group",
+                    "source_address": "DMZ_WEB",
+                    "source_address_type": "address_group",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "tcp"
+                },
+                "40": {
+                    "description": "Allow DNS to the internal resolver",
+                    "action": "accept",
+                    "dest_address": "SRV_DNS",
+                    "dest_address_type": "address_group",
+                    "dest_port": "P_DNS",
+                    "dest_port_type": "port_group",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "tcp_udp"
+                },
+                "50": {
+                    "description": "Block everything else internal",
+                    "action": "drop",
+                    "dest_address": "NET_INTERNAL",
+                    "dest_address_type": "network_group",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "logging": true
+                },
+                "60": {
+                    "description": "Allow web out (updates)",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "P_WEB",
+                    "dest_port_type": "port_group",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "tcp"
+                },
+                "70": {
+                    "description": "Allow NTP out",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "P_NTP",
+                    "dest_port_type": "port_group",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "udp"
+                }
+            },
+            "DMZ_LOCAL": {
+                "rule-order": [
+                    "10",
+                    "20",
+                    "30"
+                ],
+                "default": {
+                    "description": "DMZ to the firewall",
+                    "default_action": "drop",
+                    "default_logging": true
+                },
+                "10": {
+                    "description": "Allow established/related",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_est": true,
+                    "state_rel": true
+                },
+                "20": {
+                    "description": "Drop invalid",
+                    "action": "drop",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_inv": true,
+                    "logging": true
+                },
+                "30": {
+                    "description": "Allow ICMPv6 (neighbour discovery)",
                     "action": "accept",
                     "dest_address": "",
                     "dest_address_type": "address",
@@ -264,75 +2031,1078 @@
                     "source_port_type": "port",
                     "protocol": "icmp"
                 }
-            }
-        },
-        "groups": {
-            "DNS_Servers": {
-                "group_desc": "DNS_Servers",
-                "group_type": "address-group",
-                "group_value": [
-                    "fc00::53"
-                ]
             },
-            "DNS_Port": {
-                "group_desc": "DNS_Port",
-                "group_type": "port-group",
-                "group_value": [
-                    "53"
-                ]
+            "SERVER_IN": {
+                "rule-order": [
+                    "10",
+                    "20",
+                    "30",
+                    "40",
+                    "50"
+                ],
+                "default": {
+                    "description": "Server LAN to other networks",
+                    "default_action": "drop",
+                    "default_logging": false
+                },
+                "10": {
+                    "description": "Allow established/related",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_est": true,
+                    "state_rel": true
+                },
+                "20": {
+                    "description": "Drop invalid",
+                    "action": "drop",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_inv": true,
+                    "logging": true
+                },
+                "30": {
+                    "description": "Allow the automation hub to control IoT",
+                    "action": "accept",
+                    "dest_address": "NET_IOT",
+                    "dest_address_type": "network_group",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "SRV_HA",
+                    "source_address_type": "address_group",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": ""
+                },
+                "40": {
+                    "description": "Block everything else internal",
+                    "action": "drop",
+                    "dest_address": "NET_INTERNAL",
+                    "dest_address_type": "network_group",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "logging": true
+                },
+                "50": {
+                    "description": "Allow internet",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": ""
+                }
             },
-            "SSH_Port": {
-                "group_desc": "SSH_Port",
-                "group_type": "port-group",
-                "group_value": [
-                    "22"
-                ]
+            "SERVER_LOCAL": {
+                "rule-order": [
+                    "10",
+                    "20",
+                    "30",
+                    "40"
+                ],
+                "default": {
+                    "description": "Server LAN to the firewall",
+                    "default_action": "drop",
+                    "default_logging": true
+                },
+                "10": {
+                    "description": "Allow established/related",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_est": true,
+                    "state_rel": true
+                },
+                "20": {
+                    "description": "Drop invalid",
+                    "action": "drop",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_inv": true,
+                    "logging": true
+                },
+                "30": {
+                    "description": "Allow ICMPv6 (neighbour discovery)",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "icmp"
+                },
+                "40": {
+                    "description": "Allow NTP",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "P_NTP",
+                    "dest_port_type": "port_group",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "udp"
+                }
             },
-            "Web_Ports": {
-                "group_desc": "Web_Ports",
-                "group_type": "port-group",
-                "group_value": [
+            "HOME_IN": {
+                "rule-order": [
+                    "10",
+                    "20",
+                    "30",
+                    "40",
+                    "50",
+                    "60",
+                    "70",
                     "80",
-                    "443"
-                ]
+                    "90",
+                    "100"
+                ],
+                "default": {
+                    "description": "Home LAN to other networks",
+                    "default_action": "drop",
+                    "default_logging": false
+                },
+                "10": {
+                    "description": "Allow established/related",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_est": true,
+                    "state_rel": true
+                },
+                "20": {
+                    "description": "Drop invalid",
+                    "action": "drop",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_inv": true,
+                    "logging": true
+                },
+                "30": {
+                    "description": "Allow DNS to the internal resolver",
+                    "action": "accept",
+                    "dest_address": "SRV_DNS",
+                    "dest_address_type": "address_group",
+                    "dest_port": "P_DNS",
+                    "dest_port_type": "port_group",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "tcp_udp"
+                },
+                "40": {
+                    "description": "Allow file shares on the NAS",
+                    "action": "accept",
+                    "dest_address": "SRV_NAS",
+                    "dest_address_type": "address_group",
+                    "dest_port": "P_FILE",
+                    "dest_port_type": "port_group",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "tcp"
+                },
+                "50": {
+                    "description": "Allow web apps on the Server LAN",
+                    "action": "accept",
+                    "dest_address": "NET_SERVER",
+                    "dest_address_type": "network_group",
+                    "dest_port": "P_WEB",
+                    "dest_port_type": "port_group",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "tcp"
+                },
+                "60": {
+                    "description": "Allow admin SSH to the Server LAN",
+                    "action": "accept",
+                    "dest_address": "NET_SERVER",
+                    "dest_address_type": "network_group",
+                    "dest_port": "P_SSH",
+                    "dest_port_type": "port_group",
+                    "source_address": "ADMIN_DEVICES",
+                    "source_address_type": "mac_group",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "tcp",
+                    "logging": true
+                },
+                "70": {
+                    "description": "Allow the DMZ web servers",
+                    "action": "accept",
+                    "dest_address": "DMZ_WEB",
+                    "dest_address_type": "address_group",
+                    "dest_port": "P_WEB",
+                    "dest_port_type": "port_group",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "tcp"
+                },
+                "80": {
+                    "description": "Allow managing IoT devices",
+                    "action": "accept",
+                    "dest_address": "NET_IOT",
+                    "dest_address_type": "network_group",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": ""
+                },
+                "90": {
+                    "description": "Block everything else internal",
+                    "action": "drop",
+                    "dest_address": "NET_INTERNAL",
+                    "dest_address_type": "network_group",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "logging": true
+                },
+                "100": {
+                    "description": "Allow internet",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": ""
+                }
+            },
+            "HOME_LOCAL": {
+                "rule-order": [
+                    "10",
+                    "20",
+                    "30",
+                    "40",
+                    "50"
+                ],
+                "default": {
+                    "description": "Home LAN to the firewall",
+                    "default_action": "drop",
+                    "default_logging": true
+                },
+                "10": {
+                    "description": "Allow established/related",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_est": true,
+                    "state_rel": true
+                },
+                "20": {
+                    "description": "Drop invalid",
+                    "action": "drop",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_inv": true,
+                    "logging": true
+                },
+                "30": {
+                    "description": "Allow ICMPv6 (neighbour discovery)",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "icmp"
+                },
+                "40": {
+                    "description": "Allow NTP",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "P_NTP",
+                    "dest_port_type": "port_group",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "udp"
+                },
+                "50": {
+                    "description": "Allow admin SSH to the firewall",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "P_SSH",
+                    "dest_port_type": "port_group",
+                    "source_address": "ADMIN_DEVICES",
+                    "source_address_type": "mac_group",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "tcp",
+                    "logging": true,
+                    "last_used": true
+                }
+            },
+            "IOT_IN": {
+                "rule-order": [
+                    "10",
+                    "20",
+                    "30",
+                    "40",
+                    "50"
+                ],
+                "default": {
+                    "description": "IoT LAN to other networks",
+                    "default_action": "drop",
+                    "default_logging": true
+                },
+                "10": {
+                    "description": "Allow established/related",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_est": true,
+                    "state_rel": true
+                },
+                "20": {
+                    "description": "Drop invalid",
+                    "action": "drop",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_inv": true,
+                    "logging": true
+                },
+                "30": {
+                    "description": "Allow DNS to the internal resolver",
+                    "action": "accept",
+                    "dest_address": "SRV_DNS",
+                    "dest_address_type": "address_group",
+                    "dest_port": "P_DNS",
+                    "dest_port_type": "port_group",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "tcp_udp"
+                },
+                "40": {
+                    "description": "Allow MQTT to the automation hub",
+                    "action": "accept",
+                    "dest_address": "SRV_HA",
+                    "dest_address_type": "address_group",
+                    "dest_port": "P_MQTT",
+                    "dest_port_type": "port_group",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "tcp"
+                },
+                "50": {
+                    "description": "Allow HTTPS to the vendor cloud",
+                    "action": "accept",
+                    "dest_address": "IOT_CLOUD",
+                    "dest_address_type": "domain_group",
+                    "dest_port": "443",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "tcp"
+                }
+            },
+            "IOT_LOCAL": {
+                "rule-order": [
+                    "10",
+                    "20",
+                    "30",
+                    "40"
+                ],
+                "default": {
+                    "description": "IoT LAN to the firewall",
+                    "default_action": "drop",
+                    "default_logging": true
+                },
+                "10": {
+                    "description": "Allow established/related",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_est": true,
+                    "state_rel": true
+                },
+                "20": {
+                    "description": "Drop invalid",
+                    "action": "drop",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_inv": true,
+                    "logging": true
+                },
+                "30": {
+                    "description": "Allow ICMPv6 (neighbour discovery)",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "icmp"
+                },
+                "40": {
+                    "description": "Allow NTP",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "P_NTP",
+                    "dest_port_type": "port_group",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "udp"
+                }
+            },
+            "GUEST_IN": {
+                "rule-order": [
+                    "10",
+                    "20",
+                    "30",
+                    "40"
+                ],
+                "default": {
+                    "description": "Guest LAN to other networks",
+                    "default_action": "drop",
+                    "default_logging": false
+                },
+                "10": {
+                    "description": "Allow established/related",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_est": true,
+                    "state_rel": true
+                },
+                "20": {
+                    "description": "Drop invalid",
+                    "action": "drop",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_inv": true,
+                    "logging": true
+                },
+                "30": {
+                    "description": "Block all internal networks",
+                    "action": "reject",
+                    "dest_address": "NET_INTERNAL",
+                    "dest_address_type": "network_group",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "logging": true
+                },
+                "40": {
+                    "description": "Allow internet",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": ""
+                }
+            },
+            "GUEST_LOCAL": {
+                "rule-order": [
+                    "10",
+                    "20",
+                    "30"
+                ],
+                "default": {
+                    "description": "Guest LAN to the firewall",
+                    "default_action": "drop",
+                    "default_logging": true
+                },
+                "10": {
+                    "description": "Allow established/related",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_est": true,
+                    "state_rel": true
+                },
+                "20": {
+                    "description": "Drop invalid",
+                    "action": "drop",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_inv": true,
+                    "logging": true
+                },
+                "30": {
+                    "description": "Allow ICMPv6 (neighbour discovery)",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "icmp"
+                }
+            },
+            "GUEST_OUT": {
+                "rule-order": [
+                    "10",
+                    "20"
+                ],
+                "default": {
+                    "description": "Traffic into the Guest LAN: replies only",
+                    "default_action": "drop",
+                    "default_logging": true
+                },
+                "10": {
+                    "description": "Allow established/related",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_est": true,
+                    "state_rel": true
+                },
+                "20": {
+                    "description": "Drop invalid",
+                    "action": "drop",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_inv": true,
+                    "logging": true
+                }
+            },
+            "VPN_IN": {
+                "rule-order": [
+                    "10",
+                    "20",
+                    "30",
+                    "40"
+                ],
+                "default": {
+                    "description": "VPN to other networks",
+                    "default_action": "drop",
+                    "default_logging": true
+                },
+                "10": {
+                    "description": "Allow established/related",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_est": true,
+                    "state_rel": true
+                },
+                "20": {
+                    "description": "Drop invalid",
+                    "action": "drop",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_inv": true,
+                    "logging": true
+                },
+                "30": {
+                    "description": "Allow the Server LAN",
+                    "action": "accept",
+                    "dest_address": "NET_SERVER",
+                    "dest_address_type": "network_group",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "last_used": true
+                },
+                "40": {
+                    "description": "Allow the Home LAN",
+                    "action": "accept",
+                    "dest_address": "NET_HOME",
+                    "dest_address_type": "network_group",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "last_used": true
+                }
+            },
+            "VPN_LOCAL": {
+                "rule-order": [
+                    "10",
+                    "20",
+                    "30",
+                    "40"
+                ],
+                "default": {
+                    "description": "VPN to the firewall",
+                    "default_action": "drop",
+                    "default_logging": true
+                },
+                "10": {
+                    "description": "Allow established/related",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_est": true,
+                    "state_rel": true
+                },
+                "20": {
+                    "description": "Drop invalid",
+                    "action": "drop",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_inv": true,
+                    "logging": true
+                },
+                "30": {
+                    "description": "Allow ICMPv6 (neighbour discovery)",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "icmp"
+                },
+                "40": {
+                    "description": "Allow SSH to the firewall",
+                    "action": "accept",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "P_SSH",
+                    "dest_port_type": "port_group",
+                    "source_address": "NET_VPN",
+                    "source_address_type": "network_group",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "tcp",
+                    "logging": true
+                }
+            },
+            "LOCAL_OUT": {
+                "rule-order": [
+                    "10"
+                ],
+                "default": {
+                    "description": "Firewall to the internet",
+                    "default_action": "accept",
+                    "default_logging": false
+                },
+                "10": {
+                    "description": "Drop invalid",
+                    "action": "drop",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "state_inv": true,
+                    "logging": true
+                }
             }
         },
         "filters": {
             "input": {
                 "rule-order": [
-                    "10"
+                    "10",
+                    "20",
+                    "30",
+                    "40",
+                    "50",
+                    "60",
+                    "70"
                 ],
-                "description": "Input Filter",
+                "description": "Traffic to the firewall",
                 "default-action": "accept",
                 "log": false,
                 "rules": {
                     "10": {
-                        "ip_version": "ipv6",
-                        "filter": "input",
                         "fw_chain": "WAN_LOCAL",
-                        "description": "WAN LOCAL",
+                        "description": "WAN_LOCAL (inbound eth0)",
                         "action": "jump",
                         "interface": "eth0",
-                        "direction": "inbound"
+                        "direction": "inbound",
+                        "ip_version": "ipv6",
+                        "filter": "input"
+                    },
+                    "20": {
+                        "fw_chain": "DMZ_LOCAL",
+                        "description": "DMZ_LOCAL (inbound eth1)",
+                        "action": "jump",
+                        "interface": "eth1",
+                        "direction": "inbound",
+                        "ip_version": "ipv6",
+                        "filter": "input"
+                    },
+                    "30": {
+                        "fw_chain": "SERVER_LOCAL",
+                        "description": "SERVER_LOCAL (inbound eth2)",
+                        "action": "jump",
+                        "interface": "eth2",
+                        "direction": "inbound",
+                        "ip_version": "ipv6",
+                        "filter": "input"
+                    },
+                    "40": {
+                        "fw_chain": "HOME_LOCAL",
+                        "description": "HOME_LOCAL (inbound eth3)",
+                        "action": "jump",
+                        "interface": "eth3",
+                        "direction": "inbound",
+                        "ip_version": "ipv6",
+                        "filter": "input"
+                    },
+                    "50": {
+                        "fw_chain": "IOT_LOCAL",
+                        "description": "IOT_LOCAL (inbound eth4)",
+                        "action": "jump",
+                        "interface": "eth4",
+                        "direction": "inbound",
+                        "ip_version": "ipv6",
+                        "filter": "input"
+                    },
+                    "60": {
+                        "fw_chain": "GUEST_LOCAL",
+                        "description": "GUEST_LOCAL (inbound eth5)",
+                        "action": "jump",
+                        "interface": "eth5",
+                        "direction": "inbound",
+                        "ip_version": "ipv6",
+                        "filter": "input"
+                    },
+                    "70": {
+                        "fw_chain": "VPN_LOCAL",
+                        "description": "VPN_LOCAL (inbound wg0)",
+                        "action": "jump",
+                        "interface": "wg0",
+                        "direction": "inbound",
+                        "ip_version": "ipv6",
+                        "filter": "input"
                     }
                 }
             },
             "forward": {
                 "rule-order": [
+                    "5",
+                    "10",
+                    "20",
+                    "30",
+                    "40",
+                    "50",
+                    "60",
+                    "70",
+                    "80"
+                ],
+                "description": "Traffic through the firewall",
+                "default-action": "drop",
+                "log": true,
+                "rules": {
+                    "5": {
+                        "fw_chain": "FT_LAN",
+                        "description": "Fast path for established flows",
+                        "action": "offload",
+                        "ip_version": "ipv6",
+                        "filter": "forward"
+                    },
+                    "10": {
+                        "fw_chain": "GUEST_OUT",
+                        "description": "Nothing may open connections into Guest",
+                        "action": "jump",
+                        "interface": "eth5",
+                        "direction": "outbound",
+                        "ip_version": "ipv6",
+                        "filter": "forward"
+                    },
+                    "20": {
+                        "fw_chain": "WAN_IN",
+                        "description": "WAN_IN (inbound eth0)",
+                        "action": "jump",
+                        "interface": "eth0",
+                        "direction": "inbound",
+                        "ip_version": "ipv6",
+                        "filter": "forward"
+                    },
+                    "30": {
+                        "fw_chain": "DMZ_IN",
+                        "description": "DMZ_IN (inbound eth1)",
+                        "action": "jump",
+                        "interface": "eth1",
+                        "direction": "inbound",
+                        "ip_version": "ipv6",
+                        "filter": "forward"
+                    },
+                    "40": {
+                        "fw_chain": "SERVER_IN",
+                        "description": "SERVER_IN (inbound eth2)",
+                        "action": "jump",
+                        "interface": "eth2",
+                        "direction": "inbound",
+                        "ip_version": "ipv6",
+                        "filter": "forward"
+                    },
+                    "50": {
+                        "fw_chain": "HOME_IN",
+                        "description": "HOME_IN (inbound eth3)",
+                        "action": "jump",
+                        "interface": "eth3",
+                        "direction": "inbound",
+                        "ip_version": "ipv6",
+                        "filter": "forward"
+                    },
+                    "60": {
+                        "fw_chain": "IOT_IN",
+                        "description": "IOT_IN (inbound eth4)",
+                        "action": "jump",
+                        "interface": "eth4",
+                        "direction": "inbound",
+                        "ip_version": "ipv6",
+                        "filter": "forward"
+                    },
+                    "70": {
+                        "fw_chain": "GUEST_IN",
+                        "description": "GUEST_IN (inbound eth5)",
+                        "action": "jump",
+                        "interface": "eth5",
+                        "direction": "inbound",
+                        "ip_version": "ipv6",
+                        "filter": "forward"
+                    },
+                    "80": {
+                        "fw_chain": "VPN_IN",
+                        "description": "VPN_IN (inbound wg0)",
+                        "action": "jump",
+                        "interface": "wg0",
+                        "direction": "inbound",
+                        "ip_version": "ipv6",
+                        "filter": "forward"
+                    }
+                }
+            },
+            "output": {
+                "rule-order": [
                     "10"
                 ],
-                "description": "Forward Filter",
+                "description": "Traffic from the firewall",
                 "default-action": "accept",
                 "log": false,
                 "rules": {
                     "10": {
-                        "ip_version": "ipv6",
-                        "filter": "forward",
-                        "fw_chain": "WAN_IN",
-                        "description": "WAN IN",
+                        "fw_chain": "LOCAL_OUT",
+                        "description": "LOCAL_OUT (outbound eth0)",
                         "action": "jump",
                         "interface": "eth0",
-                        "direction": "inbound"
+                        "direction": "outbound",
+                        "ip_version": "ipv6",
+                        "filter": "output"
                     }
                 }
             }

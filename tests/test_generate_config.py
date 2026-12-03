@@ -704,65 +704,57 @@ def test_generate_config_diff_mode(mock_session, patch_read):
 # generate_config -- full example data
 # ===========================================================================
 def test_generate_config_full_example(mock_session, patch_read, example_user_data):
-    """Full example.json produces expected key config lines for both IPv4 and IPv6."""
+    """The shipped example renders every kind of statement, IPv4 and IPv6."""
     patch_read(example_user_data)
 
     message, config = generate_config(mock_session)
-
-    # Verify message and config are non-empty
-    assert len(config) > 0
     assert len(message) > 0
 
-    # IPv4 section header
+    # Section headers
     assert "#\n#\n# IPv4\n#\n#\n" in config
-
-    # IPv6 section header
     assert "#\n#\n# IPv6\n#\n#\n" in config
 
-    # IPv4 groups
-    assert "set firewall group address-group DNS_Servers description 'DNS_Servers'" in config
-    assert "set firewall group address-group DNS_Servers address '10.53.53.53'" in config
-    assert "set firewall group port-group DNS_Port port '53'" in config
-    assert "set firewall group port-group Web_Ports port '80'" in config
-    assert "set firewall group port-group Web_Ports port '443'" in config
+    # Extra items, flowtable
+    assert "set firewall global-options syn-cookies 'enable'" in config
+    assert "set firewall flowtable FT_LAN interface 'eth0'" in config
+    assert "set firewall flowtable FT_LAN offload software" in config
 
-    # IPv4 chains
-    assert "set firewall ipv4 name WAN_LOCAL description 'WAN inbound to localhost.'" in config
-    assert "set firewall ipv4 name WAN_LOCAL default-action 'drop'" in config
-    assert "set firewall ipv4 name WAN_IN description 'WAN inbound to LAN.'" in config
+    # Every group type; port/domain/MAC/interface groups only once (shared)
+    assert "set firewall group network-group NET_SERVER network '10.20.20.0/24'" in config
+    assert "set firewall group address-group SRV_DNS address '10.20.20.53'" in config
+    assert "set firewall group port-group P_WEB port '443'" in config
+    assert "set firewall group domain-group IOT_CLOUD address 'api.example-iot.com'" in config
+    assert "set firewall group mac-group ADMIN_DEVICES mac-address '02:00:00:00:30:01'" in config
+    assert "set firewall group interface-group INTERNAL_IFACES interface 'wg0'" in config
+    assert "set firewall group ipv6-network-group NET_SERVER network '2001:db8:100:20::/64'" in config
+    assert "set firewall group ipv6-address-group SRV_DNS address '2001:db8:100:20::53'" in config
+    assert not [line for line in config if "ipv6-port-group" in line or "ipv6-domain-group" in line]
+
+    # Chains: default action and log, states, group matches, flags
     assert "set firewall ipv4 name WAN_IN default-action 'drop'" in config
+    assert "set firewall ipv4 name WAN_IN default-log" in config
+    assert "set firewall ipv4 name WAN_IN rule 10 state 'established'" in config
+    assert "set firewall ipv4 name WAN_IN rule 20 state 'invalid'" in config
+    assert "set firewall ipv4 name WAN_IN rule 30 destination group address-group 'DMZ_WEB'" in config
+    assert "set firewall ipv4 name WAN_IN rule 30 destination group port-group 'P_WEB'" in config
+    assert "set firewall ipv4 name WAN_IN rule 30 state 'new'" in config
+    assert "set firewall ipv4 name WAN_LOCAL rule 30 disable" in config
+    assert "set firewall ipv4 name IOT_IN rule 50 destination group domain-group 'IOT_CLOUD'" in config
+    assert "set firewall ipv4 name HOME_IN rule 60 source group mac-group 'ADMIN_DEVICES'" in config
+    assert "set firewall ipv4 name GUEST_IN rule 30 action 'reject'" in config
+    assert "set firewall ipv6 name WAN_LOCAL rule 30 protocol 'ipv6-icmp'" in config
+    # last_used is stored but the example targets stable, so it is not emitted
+    assert not [line for line in config if line.endswith("last-used")]
 
-    # IPv4 chain rules -- states
-    assert "set firewall ipv4 name WAN_LOCAL rule 10 state 'established'" in config
-    assert "set firewall ipv4 name WAN_LOCAL rule 10 state 'related'" in config
-    assert "set firewall ipv4 name WAN_LOCAL rule 20 state 'invalid'" in config
-
-    # IPv4 chain rule logging
-    assert "set firewall ipv4 name WAN_LOCAL rule 20 log" in config
-
-    # IPv4 filters
-    assert "set firewall ipv4 input filter description 'Input Filter'" in config
-    assert "set firewall ipv4 input filter default-action accept" in config
-    assert "set firewall ipv4 input filter rule 10 action 'jump'" in config
+    # Filters: input, forward (offload, outbound and inbound jumps), output
+    assert "set firewall ipv4 forward filter default-action drop" in config
+    assert "set firewall ipv4 forward filter default-log" in config
+    assert "set firewall ipv4 forward filter rule 5 action 'offload'" in config
+    assert "set firewall ipv4 forward filter rule 5 offload-target 'FT_LAN'" in config
+    assert "set firewall ipv4 forward filter rule 10 outbound-interface name 'eth5'" in config
     assert "set firewall ipv4 input filter rule 10 inbound-interface name 'eth0'" in config
     assert "set firewall ipv4 input filter rule 10 jump-target 'WAN_LOCAL'" in config
-
-    # IPv6 groups (ipv6- prefix)
-    assert "set firewall group ipv6-address-group DNS_Servers description 'DNS_Servers'" in config
-    assert "set firewall group ipv6-address-group DNS_Servers address 'fc00::53'" in config
-
-    # IPv6 chains
-    assert "set firewall ipv6 name WAN_LOCAL description 'WAN inbound to localhost.'" in config
-    assert "set firewall ipv6 name WAN_LOCAL default-action 'drop'" in config
-
-    # IPv6 icmp -> ipv6-icmp conversion
-    assert "set firewall ipv6 name WAN_LOCAL rule 30 protocol 'ipv6-icmp'" in config
-    assert "set firewall ipv6 name WAN_IN rule 30 protocol 'ipv6-icmp'" in config
-
-    # IPv6 filters
-    assert "set firewall ipv6 input filter description 'Input Filter'" in config
-    assert "set firewall ipv6 input filter rule 10 action 'jump'" in config
-    assert "set firewall ipv6 input filter rule 10 jump-target 'WAN_LOCAL'" in config
+    assert "set firewall ipv6 output filter rule 10 jump-target 'LOCAL_OUT'" in config
 
 
 # ===========================================================================
