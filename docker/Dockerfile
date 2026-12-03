@@ -23,6 +23,7 @@ COPY pyproject.toml         /opt/fw-gui/pyproject.toml
 COPY uv.lock                /opt/fw-gui/uv.lock
 COPY static/                /opt/fw-gui/static/
 COPY templates/             /opt/fw-gui/templates/
+COPY scripts/remove_users.py /opt/fw-gui/scripts/remove_users.py
 RUN mkdir                  /opt/fw-gui/data
 RUN mkdir                  /opt/fw-gui/data/mongo_dumps
 
