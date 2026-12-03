@@ -58,6 +58,7 @@ Each module handles a specific domain. Routes in `app.py` delegate to these func
 |--------|---------|
 | `auth_functions.py` | Login, registration, password change, version checking |
 | `user_store.py` | MongoDB `users` collection: account lookup/create, password set, Flask-Login `User` |
+| `admin_cli.py` | Shared helpers for the admin scripts in `scripts/` (`remove_users.py`, `reset_password.py`; shipped in the image, run by hand with `docker exec`): MongoDB connection from the environment then `.env`, and finding a user's Flask-Session documents (`_user_id` = `u:<username>`) |
 | `user_migration.py` | One-shot pre-3.0.0 SQLite `auth.db` → MongoDB account migration (runs at startup) |
 | `instance_id.py` | MongoDB `instance` collection: telemetry instance id, incl. adoption of the pre-3.0.0 `instance.id` file |
 | `ssh_key_store.py` | MongoDB `keys` collection: Fernet-encrypted SSH keys, decrypt-and-stage, adoption of pre-3.0.0 `.key` files |

@@ -8,6 +8,8 @@ import mongomock
 import msgspec
 import pytest
 
+from package.admin_cli import session_user
+
 SCRIPT = Path(__file__).parent.parent / "scripts" / "remove_users.py"
 spec = importlib.util.spec_from_file_location("remove_users", SCRIPT)
 remove_users = importlib.util.module_from_spec(spec)
@@ -59,7 +61,7 @@ def test_removes_everything_for_the_user(env):
     assert "alice" not in db.list_collection_names()
     assert db["keys"].count_documents({"user": "alice"}) == 0
     assert not (data / "alice").exists()
-    remaining = {remove_users._session_user(d["val"]) for d in db["sessions"].find()}
+    remaining = {session_user(d["val"]) for d in db["sessions"].find()}
     assert "alice" not in remaining and {"bob", "admin"} <= remaining
     # others and the instance untouched
     assert db["users"].count_documents({}) == 2 and (data / "bob").is_dir()

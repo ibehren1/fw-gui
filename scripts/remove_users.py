@@ -44,44 +44,21 @@ from pathlib import Path
 APP_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(APP_ROOT))
 
-from package.validators import (  # noqa: E402
-    DEFAULT_USERS_COLLECTION,
-    INSTANCE_COLLECTION,
-    KEYS_COLLECTION,
-    is_reserved_username,
+from package.admin_cli import (  # noqa: E402
+    SESSIONS_COLLECTION,
+    connect,
+    delete_sessions,
+    sessions_by_user,
+    users_collection_name,
 )
+from package.validators import INSTANCE_COLLECTION, KEYS_COLLECTION, is_reserved_username  # noqa: E402
 
-SESSIONS_COLLECTION = "sessions"
-SESSION_ID_PREFIX = "u:"  # user_store.SESSION_ID_PREFIX
 # Directories under data/ that are the app's own, never a user's.
 DATA_SUBDIRS = frozenset({"backups", "log", "mongo_dumps", "database", "tmp", "uploads", "mongodb"})
 
 
-def users_collection_name():
-    return os.environ.get("MONGODB_USERS_COLLECTION", DEFAULT_USERS_COLLECTION)
-
-
 def _system_collections():
     return {users_collection_name(), SESSIONS_COLLECTION, KEYS_COLLECTION, INSTANCE_COLLECTION}
-
-
-def _session_user(val):
-    """The username a stored session is logged in as, or None."""
-    import msgspec
-
-    raw = bytes(val) if not isinstance(val, str) else val.encode()
-    for decode in (msgspec.msgpack.decode, msgspec.json.decode):
-        try:
-            data = decode(raw)
-        except Exception:  # nosec B112 -- not this format; try the next
-            continue
-        if isinstance(data, dict):
-            uid = data.get("_user_id")
-            if isinstance(uid, str) and uid.startswith(SESSION_ID_PREFIX):
-                return uid[len(SESSION_ID_PREFIX):]
-            name = data.get("username")
-            return name if isinstance(name, str) else None
-    return None
 
 
 def _user_dir(data_dir, name):
@@ -111,11 +88,7 @@ def plan(db, data_dir, users=None, all_users=False, keep=(), orphans=False):
     refused = [u for u in wanted if is_reserved_username(u) or u in _system_collections()]
     wanted = [u for u in wanted if u not in refused]
 
-    sessions = {u: [] for u in wanted}
-    for doc in db[SESSIONS_COLLECTION].find({}, {"id": 1, "val": 1}):
-        user = _session_user(doc.get("val", b""))
-        if user in sessions:
-            sessions[user].append(doc["_id"])
+    sessions = sessions_by_user(db, wanted)
 
     existing = set(db.list_collection_names())
     out = {
@@ -149,8 +122,7 @@ def execute(db, p):
     """Remove everything in plan p. Returns a list of lines describing it."""
     done = []
     for user in p["users"]:
-        if p["sessions"][user]:
-            db[SESSIONS_COLLECTION].delete_many({"_id": {"$in": p["sessions"][user]}})
+        delete_sessions(db, p["sessions"][user])
         db[users_collection_name()].delete_one({"_id": user})
         db[KEYS_COLLECTION].delete_many({"user": user})
         done.append(f"removed user {user}")
@@ -193,16 +165,11 @@ def main(argv=None):
     parser.add_argument("--yes", action="store_true", help="actually remove (default: dry run)")
     args = parser.parse_args(argv)
 
-    from dotenv import load_dotenv
-    import pymongo
     import pymongo.errors
 
-    load_dotenv(APP_ROOT / ".env")  # never overrides the container's environment
-    if not os.environ.get("MONGODB_URI"):
-        print("MONGODB_URI is not set (environment or .env).", file=sys.stderr)
+    db = connect(APP_ROOT)
+    if db is None:
         return 2
-    client = pymongo.MongoClient(os.environ["MONGODB_URI"], serverSelectionTimeoutMS=5000)
-    db = client[os.environ.get("MONGODB_DATABASE", "fwgui_database")]
     data_dir = APP_ROOT / "data"
 
     try:
