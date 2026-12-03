@@ -16,7 +16,8 @@ from package.set_merge import (
 )
 
 FIXTURES = Path(__file__).parent / "fixtures" / "import"
-EXAMPLE = Path(__file__).parent.parent / "examples" / "example.json"
+# The pre-4.4.19 two-chain example: small enough to reason about a merge.
+EXAMPLE = Path(__file__).parent / "fixtures" / "minimal_config.json"
 
 
 @pytest.fixture

@@ -9,7 +9,8 @@ from unittest.mock import patch
 
 import pytest
 
-EXAMPLE = Path(__file__).parent.parent / "examples" / "example.json"
+# The pre-4.4.19 two-chain example: small enough to reason about a merge.
+EXAMPLE = Path(__file__).parent / "fixtures" / "minimal_config.json"
 LINES = "set firewall ipv4 name WAN_IN rule 10 log\nset system host-name fw\n"
 
 

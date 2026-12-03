@@ -1,6 +1,6 @@
 # Build context is the repo root (docker buildx build ... .). Keep it small:
-# only app.py, .version, package/, static/, templates/, examples/, pyproject.toml
-# and uv.lock are needed by the Dockerfile.
+# only app.py, .version, package/, static/, templates/, examples/, pyproject.toml,
+# uv.lock and the admin scripts (scripts/remove_users.py, reset_password.py) are needed by the Dockerfile.
 
 # Version control / local environments
 .git
@@ -33,7 +33,9 @@ tests
 images
 docker
 chart
-scripts
+scripts/*
+!scripts/remove_users.py
+!scripts/reset_password.py
 .github
 
 # Marketing website: built from its own context (website/Dockerfile)
