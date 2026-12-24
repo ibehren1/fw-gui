@@ -830,7 +830,7 @@ if validate_mongodb_connection(os.environ.get("MONGODB_URI")):
 ```
 
 `start_backup_scheduler()` (§7.1) is last so its thread cannot claim a run while
-the migrations are still writing. The startup telemetry check-in and the daily
+the migrations are still writing. The startup telemetry check-in and the periodic
 heartbeat follow, outside the block.
 
 **The order is load-bearing, in both directions.**
@@ -994,7 +994,7 @@ and swallows every failure.
 
 | Route | When | Payload |
 |---|---|---|
-| `/instance` | startup, every login, and a daily heartbeat | schema 2: `instance_id`, `version`, `event` (`startup` / `login` / `heartbeat`). Startup and heartbeat also send `deployment`, `size` and `features` (below); a login sends only the first four fields. |
+| `/instance` | startup, every login, and a heartbeat every 90 to 240 minutes (random) | schema 2: `instance_id`, `version`, `event` (`startup` / `login` / `heartbeat`). Startup and heartbeat also send `deployment`, `size` and `features` (below); a login sends only the first four fields. |
 | `/diff`, `/commit`, `/rule_usage` | each View Diffs, Commit and operational command | `instance_id` only |
 
 `deployment`, `size` and `features` are built by `telemetry_collect.py`:

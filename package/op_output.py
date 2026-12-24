@@ -8,6 +8,7 @@ recognise, so a new or unusual command never renders worse than before.
 """
 
 from package import op_firewall
+from package.graylog_logs import config_elements, element_key
 from package.op_tables import has_tables, parse_segments
 
 
@@ -49,6 +50,7 @@ def build_op_view(output, user_data=None, previous=None):
 
 def _firewall_view(chains, table_count, user_data, previous):
     op_firewall.enrich(chains, user_data)
+    _add_log_keys(chains, user_data)
     op_firewall.apply_deltas(chains, previous)
     return {
         "kind": "firewall",
@@ -59,6 +61,21 @@ def _firewall_view(chains, table_count, user_data, previous):
         "has_previous": bool(previous),
         "has_last_used": op_firewall.has_last_used(chains),
     }
+
+
+def _add_log_keys(chains, user_data):
+    """
+    Set each rule's ``log_key``: its Logs page element key
+    (graylog_logs.element_key) when the selected config logs that rule or
+    default action, else None. The push page links the rule's LOG pill to the
+    Logs page with it.
+    """
+    logged = {e["key"] for e in config_elements(user_data) if e["logged"]}
+    for chain in chains:
+        kind = "chain" if chain["kind"] == "name" else "filter"
+        for rule in chain["rules"]:
+            key = element_key(chain["family"], kind, chain["name"], rule["number"])
+            rule["log_key"] = key if key in logged else None
 
 
 # Saved firewall counters kept per session, one entry per (config, command).
