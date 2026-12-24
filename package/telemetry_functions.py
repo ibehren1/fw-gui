@@ -2,7 +2,7 @@
     Telemetry Functions to provide feedback on usage to the developer.
 
     Posts to telemetry.fw-gui.com:
-    - instance check-ins (startup, login, daily heartbeat): the install's random
+    - instance check-ins (startup, login, periodic heartbeat): the install's random
       UUID and FW-GUI version, plus, on startup and heartbeat, anonymous
       deployment details, bucketed sizes and feature flags (see
       telemetry_collect and README.md, "Telemetry")
@@ -136,19 +136,20 @@ def telemetry_rule_usage():
 
 
 # ---------------------------------------------------------------------------
-# Daily heartbeat
+# Heartbeat
 # ---------------------------------------------------------------------------
 
-HEARTBEAT_SECONDS = 24 * 60 * 60
-# Spread heartbeats over an hour so restarted fleets don't all post at once.
-_HEARTBEAT_JITTER_SECONDS = 60 * 60
+# Each heartbeat waits a random 90 to 240 minutes, so restarted fleets don't
+# all post at once.
+HEARTBEAT_MIN_SECONDS = 90 * 60
+HEARTBEAT_MAX_SECONDS = 240 * 60
 
 _heartbeat_stop = threading.Event()
 _heartbeat_thread = None
 
 
 def _heartbeat_delay():
-    return HEARTBEAT_SECONDS + secrets.randbelow(_HEARTBEAT_JITTER_SECONDS)
+    return HEARTBEAT_MIN_SECONDS + secrets.randbelow(HEARTBEAT_MAX_SECONDS - HEARTBEAT_MIN_SECONDS + 1)
 
 
 def _heartbeat_loop(stop):
@@ -160,10 +161,10 @@ def _heartbeat_loop(stop):
 
 
 def start_telemetry_heartbeat():
-    """Starts the once-a-day check-in thread (idempotent).
+    """Starts the periodic check-in thread (idempotent).
 
-    Startup already posts a check-in, so the first heartbeat comes about a day
-    later. It keeps a long-running install that nobody logs into visible.
+    Startup already posts a check-in, so the first heartbeat comes 90 to 240
+    minutes later. It keeps a long-running install that nobody logs into visible.
     """
     global _heartbeat_thread
     if _heartbeat_thread is not None and _heartbeat_thread.is_alive():

@@ -731,6 +731,8 @@ table.grid { width: 100%; border-collapse: collapse; }
 .pill-warn { color: var(--warn); background: var(--warn-bg); }
 .pill-danger { color: var(--danger); background: var(--danger-bg); }
 .pill-info { color: var(--info); background: var(--info-bg); }
+a.op-log-link { text-decoration: none; }
+a.op-log-link:hover { outline: 1px solid var(--info); }
 .tag {
     font-size: 0.72em;
     font-weight: 700;

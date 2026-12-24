@@ -8,7 +8,7 @@ credential or key leaves the install. See README.md, "Telemetry".
 
 **Nothing in here may raise.** Each collector is wrapped, so one that fails
 reports None and the rest still go out, and every MongoDB read is time-bounded.
-Telemetry runs at startup and on a daily heartbeat (see telemetry_functions);
+Telemetry runs at startup and on a periodic heartbeat (see telemetry_functions);
 an exception or a long wait here would turn it into a problem for the app.
 """
 

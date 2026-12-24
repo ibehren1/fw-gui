@@ -60,18 +60,19 @@
 {%- endmacro %}
 
 {#- A rule's condensed conditions (package/op_firewall.py condition_parts). -#}
-{% macro conditions(rule, family) -%}
+{% macro conditions(rule, family, graylog_on=False) -%}
 {%- for part in rule.parts -%}
 {%- if part.t == "state" %}<span class="chip">{{ part.v }}</span>
 {%- elif part.t == "group" %}{{ ui.group_ref(part.ip_version, part.type, part.name) }}
 {%- else %}<span class="op-cond-text">{{ part.v }}</span>{% endif %} {% endfor -%}
 {%- if rule.jump %}<span class="muted">&rarr;</span> <a class="op-jump" href="#op-chain-{{ family }}-name-{{ rule.jump }}">{{ rule.jump }}</a> {% endif -%}
-{%- if rule.log %}<span class="pill pill-info">LOG</span>{% endif -%}
+{%- if rule.log and graylog_on and rule.log_key %}<a class="pill pill-info op-log-link" href="{{ url_for('logs', element=rule.log_key, range='1h') }}" title="Graylog log lines for this rule">LOG</a>
+{%- elif rule.log %}<span class="pill pill-info">LOG</span>{% endif -%}
 {%- if not rule.parts and not rule.jump and not rule.log %}<span class="muted">&mdash;</span>{% endif -%}
 {%- endmacro %}
 
 {#- show firewall: one panel per ruleset, rules matched to the config. -#}
-{% macro firewall_view(op_view) -%}
+{% macro firewall_view(op_view, graylog_on=False) -%}
 {%- set s = op_view.stats -%}
 <div class="op-stats">
     <div class="op-stat"><b>{{ s.chains }}</b><span>chains &amp; filters</span></div>
@@ -130,7 +131,7 @@
                     {%- if op_view.has_last_used %}
                     <td class="r" data-v="{{ rule.last_used_ms }}">{% if rule.last_used is none or rule.last_used_ms < 0 %}<span class="muted" title="last-used is not set on this rule">&ndash;</span>{% elif rule.last_used|lower == "never" %}<span class="pill pill-warn">never</span>{% else %}<span class="mono" title="Last matched {{ rule.last_used }} ago">{{ rule.last_used }} ago</span>{% endif %}</td>
                     {%- endif %}
-                    <td class="op-cond">{{ conditions(rule, chain.family) }}</td>
+                    <td class="op-cond">{{ conditions(rule, chain.family, graylog_on) }}</td>
                     <td class="row-actions">{% if chain.in_config and not rule.is_default %}<a class="ib" href="{{ edit_url }}" title="Edit in {{ chain.label }}">{{ ui.icon_edit() }}</a>{% endif %}</td>
                 </tr>
                 {%- endfor %}
@@ -142,7 +143,7 @@
 {%- endmacro %}
 
 {#- The results area: toolbar, structured view (if any) and the raw text. -#}
-{% macro op_result(message, op_view, op_command, firewall_name, ran_at) -%}
+{% macro op_result(message, op_view, op_command, firewall_name, ran_at, graylog_on=False) -%}
 <div class="op-result" id="op-result">
     {%- if op_view %}
     <div class="op-head">
@@ -166,7 +167,7 @@
             <button type="button" class="btn btn-sm" id="op-copy">Copy raw</button>
         </div>
     </div>
-    <div id="op-table">{% if op_view.kind == "firewall" %}{{ firewall_view(op_view) }}{% else %}{{ generic_tables(op_view) }}{% endif %}</div>
+    <div id="op-table">{% if op_view.kind == "firewall" %}{{ firewall_view(op_view, graylog_on) }}{% else %}{{ generic_tables(op_view) }}{% endif %}</div>
     {%- endif %}
     <pre class="results-content" id="results-content"{% if op_view %} hidden{% endif %}>{{ message }}</pre>
 </div>

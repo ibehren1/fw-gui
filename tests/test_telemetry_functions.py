@@ -143,7 +143,7 @@ def test_telemetry_rule_usage(mock_id, mock_post):
 
 
 # ---------------------------------------------------------------------------
-# Background posting and the daily heartbeat
+# Background posting and the heartbeat
 # ---------------------------------------------------------------------------
 
 import threading  # noqa: E402
@@ -212,10 +212,10 @@ def test_heartbeat_survives_a_failing_check_in(monkeypatch):
         thread.join(2)
 
 
-def test_heartbeat_delay_is_about_a_day():
+def test_heartbeat_delay_is_90_to_240_minutes():
     for _ in range(20):
         delay = telemetry_functions._heartbeat_delay()
-        assert telemetry_functions.HEARTBEAT_SECONDS <= delay < telemetry_functions.HEARTBEAT_SECONDS + 3600
+        assert 90 * 60 <= delay <= 240 * 60
 
 
 # ---------------------------------------------------------------------------

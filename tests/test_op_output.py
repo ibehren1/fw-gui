@@ -15,6 +15,49 @@ class TestBuildOpView:
         assert view["table_count"] == 1
         assert [s["kind"] for s in view["segments"]] == ["table", "text"]
 
+    def test_firewall_rules_get_log_keys_for_logged_config_elements(self):
+        output = (
+            'ipv4 Firewall "name wan_out"\n'
+            "\n"
+            "Rule     Action    Protocol      Packets    Bytes  Conditions\n"
+            "-------  --------  ----------  ---------  -------  ----------\n"
+            '10       drop      udp                99     7720  prefix "[ipv4-NAM-wan_out-10-D]" drop\n'
+            "20       drop      udp                 0        0  drop\n"
+            'default  accept    all                 5      500  prefix "[ipv4-NAM-wan_out-default-A]"\n'
+            "\n"
+            'ipv4 Firewall "forward filter"\n'
+            "\n"
+            "Rule     Action    Protocol      Packets    Bytes  Conditions\n"
+            "-------  --------  ----------  ---------  -------  ----------\n"
+            '5        jump      all                 1       60  prefix "[ipv4-FWD-filter-5-J]" jump NAME_x\n'
+        )
+        config = {"ipv4": {
+            "chains": {"wan_out": {
+                "rule-order": ["10", "20"],
+                "default": {"default_action": "accept", "default_logging": True},
+                "10": {"action": "drop", "logging": True},
+                "20": {"action": "drop"},
+            }},
+            "filters": {"forward": {"rules": {"5": {"action": "jump", "log": True}}}},
+        }}
+        view = build_op_view(output, config)
+        chain, filt = view["chains"]
+        assert [r["log_key"] for r in chain["rules"]] == [
+            "ipv4:chain:wan_out:10", None, "ipv4:chain:wan_out:default",
+        ]
+        assert filt["rules"][0]["log_key"] == "ipv4:filter:forward:5"
+
+    def test_firewall_rules_have_no_log_keys_without_a_config(self):
+        output = (
+            'ipv4 Firewall "name wan_out"\n'
+            "\n"
+            "Rule     Action    Protocol      Packets    Bytes  Conditions\n"
+            "-------  --------  ----------  ---------  -------  ----------\n"
+            '10       drop      udp                99     7720  prefix "[ipv4-NAM-wan_out-10-D]" drop\n'
+        )
+        view = build_op_view(output, None)
+        assert view["chains"][0]["rules"][0]["log_key"] is None
+
 
 class TestCounterHistory:
     def test_key_ignores_whitespace(self):

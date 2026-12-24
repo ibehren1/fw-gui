@@ -1333,6 +1333,35 @@ class TestConfigRoutes:
         assert b"/chain_view#ipv4wan_local" in resp.data
         assert b'id="op-zero"' in resp.data
 
+    def _run_logged_firewall(self, auth_client, graylog_configured):
+        output = (
+            'ipv4 Firewall "name wan_out"\n'
+            "\n"
+            "Rule     Action    Protocol      Packets    Bytes  Conditions\n"
+            "-------  --------  ----------  ---------  -------  ----------\n"
+            '10       drop      udp                99     7720  prefix "[ipv4-NAM-wan_out-10-D]" drop\n'
+        )
+        config = {"ipv4": {"chains": {"wan_out": {
+            "rule-order": ["10"],
+            "10": {"action": "drop", "logging": True},
+        }}}}
+        with patch("app.read_user_data_file", return_value=config), patch(
+            "app.assemble_detail_list_of_groups", return_value=[]
+        ), patch("app.get_settings", return_value={"configured": graylog_configured}):
+            return self._run_op(auth_client, output)
+
+    def test_configuration_push_firewall_log_pill_links_to_logs(self, auth_client):
+        """With Graylog set up, a logged rule's LOG pill opens its log lines."""
+        resp = self._run_logged_firewall(auth_client, True)
+        assert resp.status_code == 200
+        assert b'href="/logs?element=ipv4:chain:wan_out:10&amp;range=1h"' in resp.data
+
+    def test_configuration_push_firewall_log_pill_plain_without_graylog(self, auth_client):
+        resp = self._run_logged_firewall(auth_client, False)
+        assert resp.status_code == 200
+        assert b'<span class="pill pill-info">LOG</span>' in resp.data
+        assert b"/logs?element=" not in resp.data
+
     def test_configuration_push_firewall_delta_on_second_run(self, auth_client):
         """The second run of a command shows packets since the first."""
         def output(packets):

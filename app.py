@@ -2287,6 +2287,7 @@ def configuration_push():
         op_view = None
         op_ran_at = None
         op_group_list = []
+        graylog_on = False
         if request.form["action"] == "Run Operational Command":
             message = run_operational_command(
                 connection_string, session, request.form["op_command"]
@@ -2298,14 +2299,15 @@ def configuration_push():
                 session["firewall_name"], request.form["op_command"]
             )
             last_run = session.get("op_counters", {}).get(history_key) or {}
+            user_data = read_user_data_file(
+                f'{session["data_dir"]}/{session["firewall_name"]}'
+            )
             op_view = build_op_view(
-                message,
-                read_user_data_file(
-                    f'{session["data_dir"]}/{session["firewall_name"]}'
-                ),
-                previous=last_run.get("counters"),
+                message, user_data, previous=last_run.get("counters")
             )
             if op_view and op_view["kind"] == "firewall":
+                # Logged rules' LOG pills link to the Logs page.
+                graylog_on = get_settings(user_data)["configured"]
                 op_view["previous_at"] = last_run.get("at")
                 session["op_counters"] = remember_counters(
                     session.get("op_counters"),
@@ -2341,6 +2343,7 @@ def configuration_push():
             op_command=op_command,
             op_view=op_view,
             op_ran_at=op_ran_at,
+            graylog_on=graylog_on,
             op_group_list=op_group_list,
             ssh_user_name=session["ssh_user"],
             ssh_pass_cached=bool(session.get("ssh_pass")),

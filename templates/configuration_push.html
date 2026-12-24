@@ -175,7 +175,7 @@
     
     <!-- Results -->
     {% if message %}
-    {{ op.op_result(message, op_view, op_command, firewall_name, op_ran_at) }}
+    {{ op.op_result(message, op_view, op_command, firewall_name, op_ran_at, graylog_on) }}
     {% endif %}
     
     <!-- Configuration Preview -->
