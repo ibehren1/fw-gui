@@ -165,12 +165,16 @@
                     <label class="form-label">Direction</label>
                     <div class="action-targets">
                         <label class="radio-item">
-                            <input type="radio" name="direction" value="inbound" {% if not rule_detail.direction or rule_detail.direction == 'inbound' %}checked{% endif %}>
+                            <input type="radio" name="direction" value="inbound" {% if rule_detail.direction == 'inbound' or (not rule_detail.direction and rule_detail.type != 'edit') %}checked{% endif %}>
                             <span>Inbound</span>
                         </label>
                         <label class="radio-item">
                             <input type="radio" name="direction" value="outbound" {% if rule_detail.direction == 'outbound' %}checked{% endif %}>
                             <span>Outbound</span>
+                        </label>
+                        <label class="radio-item">
+                            <input type="radio" name="direction" value="" {% if not rule_detail.direction and rule_detail.type == 'edit' %}checked{% endif %}>
+                            <span>Unspecified</span>
                         </label>
                     </div>
                 </div>
@@ -198,6 +202,20 @@
             rule.value = suggested;
         }
     });
+})();
+
+// An unspecified direction matches no interface, so the interface picker is
+// greyed out (a disabled select is not posted; the server stores none).
+(function () {
+    const iface = document.getElementById('interface');
+    const radios = document.querySelectorAll('input[name="direction"]');
+    if (!iface || !radios.length) return;
+    function sync() {
+        const picked = document.querySelector('input[name="direction"]:checked');
+        iface.disabled = !!picked && picked.value === '';
+    }
+    radios.forEach(function (r) { r.addEventListener('change', sync); });
+    sync();
 })();
 </script>
 {% endblock body %}

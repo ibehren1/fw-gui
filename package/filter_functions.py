@@ -67,8 +67,12 @@ def add_filter_rule_to_data(session, request):
     if request.form["action"] == "jump":
         jump_target = request.form["jump_target"].split(",")
         rule_dict["fw_chain"] = jump_target[1]
-        rule_dict["interface"] = request.form["interface"]
-        rule_dict["direction"] = request.form["direction"]
+        # An unspecified direction ("") binds the jump to no interface: VyOS
+        # gets neither inbound- nor outbound-interface, so the interface is
+        # dropped too rather than stored where it would never be emitted.
+        direction = request.form.get("direction", "")
+        rule_dict["direction"] = direction
+        rule_dict["interface"] = request.form.get("interface", "") if direction else ""
     if request.form["action"] == "offload":
         rule_dict["fw_chain"] = request.form["offload_target"]
 

@@ -205,6 +205,27 @@ class TestAddFilterRuleToData:
         assert rule["direction"] == "in"
         assert "10" in capture.written_data["ipv4"]["filters"]["input"]["rule-order"]
 
+    def test_jump_unspecified_direction_drops_interface(self, app, mock_session, mock_read_write):
+        # Unspecified direction: no interface binding; a disabled interface
+        # select is not posted at all.
+        data = _data_with_empty_filter()
+        capture = mock_read_write("package.filter_functions", data)
+        req = make_request({
+            "filter": "ipv4,input",
+            "rule": "10",
+            "description": "Jump anywhere",
+            "action": "jump",
+            "jump_target": "ipv4,OUTSIDE-IN",
+            "direction": "",
+        })
+        with app.test_request_context():
+            add_filter_rule_to_data(mock_session, req)
+
+        rule = capture.written_data["ipv4"]["filters"]["input"]["rules"]["10"]
+        assert rule["direction"] == ""
+        assert rule["interface"] == ""
+        assert rule["fw_chain"] == "OUTSIDE-IN"
+
     def test_rule_add_to_missing_filter_guard_creates(self, app, mock_session, mock_read_write):
         # Adding a rule when the filter does not exist must not KeyError; it
         # guard-creates the structure (mirrors the chain path).
