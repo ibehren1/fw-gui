@@ -325,6 +325,7 @@ class TestChainRoutes:
     def test_chain_add_get(self, auth_client):
         resp = auth_client.get("/chain_add")
         assert resp.status_code == 200
+        assert b'name="default_action" value="return"' in resp.data
 
     def test_chain_add_post(self, auth_client):
         with patch("app.add_chain_to_data") as mock_add:

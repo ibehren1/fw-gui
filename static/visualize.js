@@ -1266,7 +1266,7 @@
     // ------------------------------------------------------------------
     function viewSankey(m) {
         const NW = 16, GAP = 14;
-        const VCOL = { accept: "var(--ok)", drop: "var(--danger)", reject: "var(--warn)", continue: "var(--muted)", offload: "var(--info)" };
+        const VCOL = { accept: "var(--ok)", drop: "var(--danger)", reject: "var(--warn)", continue: "var(--muted)", return: "var(--muted)", offload: "var(--info)" };
         const links = [];
         const bind = {};
         m.F.filters.forEach(f => f.rules.forEach(r => {
@@ -1341,7 +1341,7 @@
             const out = links.filter(l => l.a === id).reduce((s, l) => s + l.v, 0);
             val[id] = Math.max(inn, out);
         }));
-        const vorder = ["accept", "continue", "offload", "reject", "drop"];
+        const vorder = ["accept", "continue", "return", "offload", "reject", "drop"];
         cols[2].sort((a, b) => vorder.indexOf(a.slice(8)) - vorder.indexOf(b.slice(8)));
         const W = 1140;
         const H = Math.max(420, Math.max(cols[0].length, cols[1].length) * 46 + 60);
