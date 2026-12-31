@@ -40,7 +40,7 @@
                         {% else %}
                         <option value="{{ chain_name }}">{{ chain_name | replace(",", ": ") }}</option>
                         {% endif %}
-                        {% for chain in chain_list %}
+                        {% for chain in chain_list|natsort %}
                         <option value="{{ chain[0] }},{{ chain[1] }}">{{ chain[0] }}: {{ chain[1] }}</option>
                         {% endfor %}
                     </select>
@@ -154,7 +154,7 @@
                                    placeholder="192.168.1.1 or 10.0.0.0/24">
                             <select name="source_address_group" id="source_address_group" class="form-select group-select">
                                 <option value="">Select address group</option>
-                                {% for group in group_list|selectattr('group_type', 'equalto', 'address-group')|list %}
+                                {% for group in group_list|selectattr('group_type', 'equalto', 'address-group')|natsort(attribute='group_name') %}
                                 <option value="{{ group.ip_version }},{{ group.group_name }}" data-ip-version="{{ group.ip_version }}"
                                         {% if rule_detail.source_address_type == 'address_group' and rule_detail.source_address == group.group_name %}selected{% endif %}>
                                     {{ group.group_name }}
@@ -163,7 +163,7 @@
                             </select>
                             <select name="source_network_group" id="source_network_group" class="form-select group-select">
                                 <option value="">Select network group</option>
-                                {% for group in group_list|selectattr('group_type', 'equalto', 'network-group')|list %}
+                                {% for group in group_list|selectattr('group_type', 'equalto', 'network-group')|natsort(attribute='group_name') %}
                                 <option value="{{ group.ip_version }},{{ group.group_name }}" data-ip-version="{{ group.ip_version }}"
                                         {% if rule_detail.source_address_type == 'network_group' and rule_detail.source_address == group.group_name %}selected{% endif %}>
                                     {{ group.group_name }}
@@ -174,7 +174,7 @@
                                 group-select filter; a legacy copy under both families lists once. -#}
                             <select name="source_domain_group" id="source_domain_group" class="form-select">
                                 <option value="">Select domain group</option>
-                                {% for group in group_list|selectattr('group_type', 'equalto', 'domain-group')|unique(attribute='group_name')|list %}
+                                {% for group in group_list|selectattr('group_type', 'equalto', 'domain-group')|unique(attribute='group_name')|natsort(attribute='group_name') %}
                                 <option value="{{ group.ip_version }},{{ group.group_name }}"
                                         {% if rule_detail.source_address_type == 'domain_group' and rule_detail.source_address == group.group_name %}selected{% endif %}>
                                     {{ group.group_name }}
@@ -183,7 +183,7 @@
                             </select>
                             <select name="source_mac_group" id="source_mac_group" class="form-select">
                                 <option value="">Select MAC group</option>
-                                {% for group in group_list|selectattr('group_type', 'equalto', 'mac-group')|unique(attribute='group_name')|list %}
+                                {% for group in group_list|selectattr('group_type', 'equalto', 'mac-group')|unique(attribute='group_name')|natsort(attribute='group_name') %}
                                 <option value="{{ group.ip_version }},{{ group.group_name }}"
                                         {% if rule_detail.source_address_type == 'mac_group' and rule_detail.source_address == group.group_name %}selected{% endif %}>
                                     {{ group.group_name }}
@@ -212,7 +212,7 @@
                                    placeholder="80, 443, 1000-2000">
                             <select name="source_port_group" id="source_port_group" class="form-select">
                                 <option value="">Select port group</option>
-                                {% for group in group_list|selectattr('group_type', 'equalto', 'port-group')|unique(attribute='group_name')|list %}
+                                {% for group in group_list|selectattr('group_type', 'equalto', 'port-group')|unique(attribute='group_name')|natsort(attribute='group_name') %}
                                 <option value="{{ group.ip_version }},{{ group.group_name }}" 
                                         {% if rule_detail.source_port == group.group_name %}selected{% endif %}>
                                     {{ group.group_name }}
@@ -262,7 +262,7 @@
                                    placeholder="192.168.1.1 or 10.0.0.0/24">
                             <select name="dest_address_group" id="dest_address_group" class="form-select group-select">
                                 <option value="">Select address group</option>
-                                {% for group in group_list|selectattr('group_type', 'equalto', 'address-group')|list %}
+                                {% for group in group_list|selectattr('group_type', 'equalto', 'address-group')|natsort(attribute='group_name') %}
                                 <option value="{{ group.ip_version }},{{ group.group_name }}" data-ip-version="{{ group.ip_version }}"
                                         {% if rule_detail.dest_address_type == 'address_group' and rule_detail.dest_address == group.group_name %}selected{% endif %}>
                                     {{ group.group_name }}
@@ -271,7 +271,7 @@
                             </select>
                             <select name="dest_network_group" id="dest_network_group" class="form-select group-select">
                                 <option value="">Select network group</option>
-                                {% for group in group_list|selectattr('group_type', 'equalto', 'network-group')|list %}
+                                {% for group in group_list|selectattr('group_type', 'equalto', 'network-group')|natsort(attribute='group_name') %}
                                 <option value="{{ group.ip_version }},{{ group.group_name }}" data-ip-version="{{ group.ip_version }}"
                                         {% if rule_detail.dest_address_type == 'network_group' and rule_detail.dest_address == group.group_name %}selected{% endif %}>
                                     {{ group.group_name }}
@@ -282,7 +282,7 @@
                                 group-select filter; a legacy copy under both families lists once. -#}
                             <select name="dest_domain_group" id="dest_domain_group" class="form-select">
                                 <option value="">Select domain group</option>
-                                {% for group in group_list|selectattr('group_type', 'equalto', 'domain-group')|unique(attribute='group_name')|list %}
+                                {% for group in group_list|selectattr('group_type', 'equalto', 'domain-group')|unique(attribute='group_name')|natsort(attribute='group_name') %}
                                 <option value="{{ group.ip_version }},{{ group.group_name }}"
                                         {% if rule_detail.dest_address_type == 'domain_group' and rule_detail.dest_address == group.group_name %}selected{% endif %}>
                                     {{ group.group_name }}
@@ -291,7 +291,7 @@
                             </select>
                             <select name="dest_mac_group" id="dest_mac_group" class="form-select">
                                 <option value="">Select MAC group</option>
-                                {% for group in group_list|selectattr('group_type', 'equalto', 'mac-group')|unique(attribute='group_name')|list %}
+                                {% for group in group_list|selectattr('group_type', 'equalto', 'mac-group')|unique(attribute='group_name')|natsort(attribute='group_name') %}
                                 <option value="{{ group.ip_version }},{{ group.group_name }}"
                                         {% if rule_detail.dest_address_type == 'mac_group' and rule_detail.dest_address == group.group_name %}selected{% endif %}>
                                     {{ group.group_name }}
@@ -320,7 +320,7 @@
                                    placeholder="80, 443, 1000-2000">
                             <select name="dest_port_group" id="dest_port_group" class="form-select">
                                 <option value="">Select port group</option>
-                                {% for group in group_list|selectattr('group_type', 'equalto', 'port-group')|unique(attribute='group_name')|list %}
+                                {% for group in group_list|selectattr('group_type', 'equalto', 'port-group')|unique(attribute='group_name')|natsort(attribute='group_name') %}
                                 <option value="{{ group.ip_version }},{{ group.group_name }}" 
                                         {% if rule_detail.dest_port == group.group_name %}selected{% endif %}>
                                     {{ group.group_name }}

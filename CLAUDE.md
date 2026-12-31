@@ -71,6 +71,7 @@ Each module handles a specific domain. Routes in `app.py` delegate to these func
 | `group_funtions.py` | Address/network/port/domain/MAC/interface groups |
 | `interface_functions.py` | Network interface management |
 | `flowtable_functions.py` | Flowtable configuration |
+| `natural_sort.py` | `natsort` Jinja filter: natural, case-insensitive order for the form dropdowns (`eth2` before `eth10`); `[ip_version, name]` pairs element by element, dicts by `attribute` |
 | `generate_config.py` | Converts data structures to VyOS CLI commands |
 | `napalm_ssh_functions.py` | SSH connectivity (Paramiko only; the name is historical): config push, diffs, operational commands, config import fetch |
 | `config_session.py` | View Diffs / Commit as one vbash configure session: line safety check, script builder (per-line markers, commit gated on no rejected line and real changes), output parser. VyOS exits 0 even for a rejected line, so errors come from the output |
