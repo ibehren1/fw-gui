@@ -567,7 +567,7 @@ only an opaque random session id (unsigned: Flask-Session's
 `Secure` with `SESSION_COOKIE_SECURE=True`).
 
 - `SESSION_TYPE` (env, default `mongodb`) → collection `sessions` in the same
-  Mongo database (`SESSION_MONGODB*`). Tests use `filesystem`.
+  Mongo database (`SESSION_MONGODB*`). Tests use `cachelib` (in memory).
 - Keys: `data_dir`, `username`, `firewall_name`, `hostname`, `port`, `ssh_user`,
   `ssh_pass` (**Fernet-encrypted at rest**, `encrypt_secret`/`decrypt_secret`,
   `app.py`), `ssh_keyname`, `_user_id`, and `op_counters` (the last

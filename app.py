@@ -314,8 +314,10 @@ csrf = CSRFProtect(app)
 
 # Store session data server-side so the browser cookie holds only an opaque,
 # signed session id -- cached SSH credentials never travel to (or persist on)
-# the client. Backed by the existing MongoDB by default; SESSION_TYPE can be
-# overridden (e.g. "filesystem") for offline/test use.
+# the client. Backed by the existing MongoDB by default; SESSION_TYPE=cachelib
+# keeps sessions in process memory for offline/test use (the test suite sets
+# it). Flask-Session's "filesystem" type is deprecated upstream; it still
+# works if set, but nothing here uses it.
 session_type = os.environ.get("SESSION_TYPE", "mongodb")
 app.config["SESSION_TYPE"] = session_type
 app.config["SESSION_PERMANENT"] = True  # honors PERMANENT_SESSION_LIFETIME
@@ -334,6 +336,13 @@ if session_type == "mongodb":
         "MONGODB_DATABASE", "fwgui_database"
     )
     app.config["SESSION_MONGODB_COLLECT"] = "sessions"
+elif session_type == "cachelib":
+    from cachelib import SimpleCache
+
+    # In memory, per process: sessions are lost on restart and not shared
+    # between processes. Without an explicit client Flask-Session would fall
+    # back to a FileSystemCache in ./flask_session.
+    app.config["SESSION_CACHELIB"] = SimpleCache(threshold=500)
 Session(app)
 
 
