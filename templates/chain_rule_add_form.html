@@ -65,6 +65,8 @@
                     <label class="form-label">IP Version</label>
                     {#- The chain decides the rule's IP version; fall back to the posted one. -#}
                     {%- set chain_ip = (rule_detail.chain or '').split(',')[0] %}
+                    {#- Also picks the group option on edit: an address/network group may
+                        exist under the same name in both families. -#}
                     {%- set rule_ip = chain_ip if chain_ip in ('ipv4', 'ipv6') else rule_detail.ip_version %}
                     <div class="radio-group">
                         <label class="radio-item">
@@ -156,7 +158,7 @@
                                 <option value="">Select address group</option>
                                 {% for group in group_list|selectattr('group_type', 'equalto', 'address-group')|natsort(attribute='group_name') %}
                                 <option value="{{ group.ip_version }},{{ group.group_name }}" data-ip-version="{{ group.ip_version }}"
-                                        {% if rule_detail.source_address_type == 'address_group' and rule_detail.source_address == group.group_name %}selected{% endif %}>
+                                        {% if rule_detail.source_address_type == 'address_group' and rule_detail.source_address == group.group_name and group.ip_version == rule_ip %}selected{% endif %}>
                                     {{ group.group_name }}
                                 </option>
                                 {% endfor %}
@@ -165,7 +167,7 @@
                                 <option value="">Select network group</option>
                                 {% for group in group_list|selectattr('group_type', 'equalto', 'network-group')|natsort(attribute='group_name') %}
                                 <option value="{{ group.ip_version }},{{ group.group_name }}" data-ip-version="{{ group.ip_version }}"
-                                        {% if rule_detail.source_address_type == 'network_group' and rule_detail.source_address == group.group_name %}selected{% endif %}>
+                                        {% if rule_detail.source_address_type == 'network_group' and rule_detail.source_address == group.group_name and group.ip_version == rule_ip %}selected{% endif %}>
                                     {{ group.group_name }}
                                 </option>
                                 {% endfor %}
@@ -264,7 +266,7 @@
                                 <option value="">Select address group</option>
                                 {% for group in group_list|selectattr('group_type', 'equalto', 'address-group')|natsort(attribute='group_name') %}
                                 <option value="{{ group.ip_version }},{{ group.group_name }}" data-ip-version="{{ group.ip_version }}"
-                                        {% if rule_detail.dest_address_type == 'address_group' and rule_detail.dest_address == group.group_name %}selected{% endif %}>
+                                        {% if rule_detail.dest_address_type == 'address_group' and rule_detail.dest_address == group.group_name and group.ip_version == rule_ip %}selected{% endif %}>
                                     {{ group.group_name }}
                                 </option>
                                 {% endfor %}
@@ -273,7 +275,7 @@
                                 <option value="">Select network group</option>
                                 {% for group in group_list|selectattr('group_type', 'equalto', 'network-group')|natsort(attribute='group_name') %}
                                 <option value="{{ group.ip_version }},{{ group.group_name }}" data-ip-version="{{ group.ip_version }}"
-                                        {% if rule_detail.dest_address_type == 'network_group' and rule_detail.dest_address == group.group_name %}selected{% endif %}>
+                                        {% if rule_detail.dest_address_type == 'network_group' and rule_detail.dest_address == group.group_name and group.ip_version == rule_ip %}selected{% endif %}>
                                     {{ group.group_name }}
                                 </option>
                                 {% endfor %}

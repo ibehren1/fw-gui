@@ -5,6 +5,7 @@ Templates render for real to catch variable mismatches.
 """
 
 import os
+import re
 from unittest.mock import patch
 
 import pytest
@@ -336,6 +337,25 @@ class TestChainRoutes:
             assert resp.status_code == 302
             assert resp.headers["Location"].endswith("/chain_view#ipv4test")
             mock_add.assert_called_once()
+
+    def test_chain_rule_edit_selects_group_of_the_rules_family(self, auth_client):
+        # A group name in both families: only the chain's family option is
+        # selected (the last "selected" wins, and the page script then reset
+        # the hidden ipv6 pick, posting "" as a version mismatch).
+        groups = [
+            {"ip_version": v, "group_name": "SRV_DNS", "group_desc": "", "group_type": "address-group",
+             "group_value": []} for v in ("ipv4", "ipv6")
+        ]
+        with patch("app.assemble_list_of_chains", return_value=[["ipv4", "WAN_IN"]]), \
+                patch("app.assemble_detail_list_of_groups", return_value=groups):
+            resp = auth_client.post("/chain_rule_add", data={
+                "type": "edit", "chain": "ipv4,WAN_IN", "ip_version": "ipv4", "name": "10",
+                "dest_address_type": "address_group", "dest_address": "SRV_DNS",
+            })
+        html = resp.data.decode()
+        assert resp.status_code == 200
+        assert re.search(r'value="ipv4,SRV_DNS"[^>]*\s+selected', html)
+        assert not re.search(r'value="ipv6,SRV_DNS"[^>]*\s+selected', html)
 
     def test_chain_rule_add_get_chains_exist(self, auth_client):
         with patch(
