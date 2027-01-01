@@ -258,8 +258,8 @@ Backend configuration (`app.py`):
 
 - `SESSION_TYPE` (env, default `"mongodb"`) selects the backend. With `mongodb`,
   session documents are stored in the existing MongoDB database in a `sessions`
-  collection (`SESSION_MONGODB*`). Tests set `SESSION_TYPE=filesystem` for
-  offline runs.
+  collection (`SESSION_MONGODB*`). Tests set `SESSION_TYPE=cachelib`
+  (an in-memory `cachelib.SimpleCache`) for offline runs.
 - `SESSION_PERMANENT = True` makes sessions honor
   `PERMANENT_SESSION_LIFETIME`, which is derived from the `SESSION_TIMEOUT` env
   var (minutes, default 120).

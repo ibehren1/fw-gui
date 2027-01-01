@@ -10,8 +10,9 @@ os.environ.setdefault("DISABLE_REGISTRATION", "False")
 os.environ.setdefault("MONGODB_URI", "mongodb://localhost:27017/")
 os.environ.setdefault("MONGODB_DATABASE", "test_db")
 os.environ.setdefault("SESSION_TIMEOUT", "120")
-# Use a local, offline session backend for tests (no live MongoDB required).
-os.environ.setdefault("SESSION_TYPE", "filesystem")
+# Use an in-memory, offline session backend for tests (no live MongoDB
+# required, and no session files written to ./flask_session).
+os.environ.setdefault("SESSION_TYPE", "cachelib")
 
 # Bootstrap the data directories the app normally creates via
 # initialize_data_dir() at startup. pytest imports the app without running its

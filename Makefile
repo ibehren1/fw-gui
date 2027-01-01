@@ -1,4 +1,4 @@
-# Copyright © 2023-2026 Isaac Behrens. All rights reserved.
+# Copyright © 2023-2027 Isaac Behrens. All rights reserved.
 
 SHELL := /usr/bin/env bash -euo pipefail -c
 
