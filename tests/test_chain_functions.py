@@ -349,6 +349,35 @@ class TestAddRuleToData:
 
         assert capture.written_data is None
 
+    @pytest.mark.parametrize("kind, field", [
+        ("address_group", "dest_address_group"), ("network_group", "dest_network_group"),
+        ("address_group", "source_address_group"), ("network_group", "source_network_group"),
+    ])
+    def test_blank_address_or_network_group_says_select(self, app, mock_session, mock_read_write, kind, field):
+        # The placeholder posts ""; that used to be reported as an IP version mismatch.
+        capture = mock_read_write("package.chain_functions", _data_with_chain())
+        form = _base_rule_form(rule="30")
+        form[field.split("_")[0] + "_address_type"] = kind
+        form[field] = ""
+        with app.test_request_context():
+            add_rule_to_data(mock_session, make_request(form))
+            from flask import get_flashed_messages
+            assert get_flashed_messages() == ["Select a group for the chosen group type."]
+        assert capture.written_data is None
+
+    @pytest.mark.parametrize("side", ["dest", "source"])
+    def test_blank_port_group_is_refused(self, app, mock_session, mock_read_write, side):
+        # The placeholder posts ""; that used to IndexError (500).
+        capture = mock_read_write("package.chain_functions", _data_with_chain())
+        form = _base_rule_form(rule="30")
+        form[f"{side}_port_type"] = "port_group"
+        form[f"{side}_port_group"] = ""
+        with app.test_request_context():
+            add_rule_to_data(mock_session, make_request(form))
+            from flask import get_flashed_messages
+            assert get_flashed_messages() == ["Select a group for the chosen group type."]
+        assert capture.written_data is None
+
     def test_source_address_group(self, app, mock_session, mock_read_write):
         data = _data_with_chain()
         capture = mock_read_write("package.chain_functions", data)

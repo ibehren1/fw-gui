@@ -111,9 +111,11 @@ def add_rule_to_data(session, request):
         rule_dict["dest_address"] = request.form["dest_address"].strip()
     if request.form["dest_address_type"] == "address_group":
         rule_dict["dest_address_type"] = "address_group"
-        if request.form["dest_address_group"].split(",")[0] == ip_version:
-            rule_dict["dest_address"] = request.form["dest_address_group"].split(",")[1]
-        else:
+        rule_dict["dest_address"] = _picked_group(request.form, "dest_address_group")
+        if not rule_dict["dest_address"]:
+            flash_no_group_selected()
+            return
+        if request.form["dest_address_group"].split(",")[0] != ip_version:
             flash_ip_version_mismatch()
             return
     if request.form["dest_address_type"] == "domain_group":
@@ -130,9 +132,11 @@ def add_rule_to_data(session, request):
             return
     if request.form["dest_address_type"] == "network_group":
         rule_dict["dest_address_type"] = "network_group"
-        if request.form["dest_network_group"].split(",")[0] == ip_version:
-            rule_dict["dest_address"] = request.form["dest_network_group"].split(",")[1]
-        else:
+        rule_dict["dest_address"] = _picked_group(request.form, "dest_network_group")
+        if not rule_dict["dest_address"]:
+            flash_no_group_selected()
+            return
+        if request.form["dest_network_group"].split(",")[0] != ip_version:
             flash_ip_version_mismatch()
             return
     if request.form["dest_port_type"] == "port":
@@ -140,7 +144,10 @@ def add_rule_to_data(session, request):
         rule_dict["dest_port"] = request.form["dest_port"].strip()
     if request.form["dest_port_type"] == "port_group":
         rule_dict["dest_port_type"] = "port_group"
-        rule_dict["dest_port"] = request.form["dest_port_group"].split(",")[1]
+        rule_dict["dest_port"] = _picked_group(request.form, "dest_port_group")
+        if not rule_dict["dest_port"]:
+            flash_no_group_selected()
+            return
 
     # Process source
     if request.form["source_address_type"] == "address":
@@ -148,11 +155,11 @@ def add_rule_to_data(session, request):
         rule_dict["source_address"] = request.form["source_address"].strip()
     if request.form["source_address_type"] == "address_group":
         rule_dict["source_address_type"] = "address_group"
-        if request.form["source_address_group"].split(",")[0] == ip_version:
-            rule_dict["source_address"] = request.form["source_address_group"].split(
-                ","
-            )[1]
-        else:
+        rule_dict["source_address"] = _picked_group(request.form, "source_address_group")
+        if not rule_dict["source_address"]:
+            flash_no_group_selected()
+            return
+        if request.form["source_address_group"].split(",")[0] != ip_version:
             flash_ip_version_mismatch()
             return
     if request.form["source_address_type"] == "domain_group":
@@ -169,11 +176,11 @@ def add_rule_to_data(session, request):
             return
     if request.form["source_address_type"] == "network_group":
         rule_dict["source_address_type"] = "network_group"
-        if request.form["source_network_group"].split(",")[0] == ip_version:
-            rule_dict["source_address"] = request.form["source_network_group"].split(
-                ","
-            )[1]
-        else:
+        rule_dict["source_address"] = _picked_group(request.form, "source_network_group")
+        if not rule_dict["source_address"]:
+            flash_no_group_selected()
+            return
+        if request.form["source_network_group"].split(",")[0] != ip_version:
             flash_ip_version_mismatch()
             return
     if request.form["source_port_type"] == "port":
@@ -181,7 +188,10 @@ def add_rule_to_data(session, request):
         rule_dict["source_port"] = request.form["source_port"].strip()
     if request.form["source_port_type"] == "port_group":
         rule_dict["source_port_type"] = "port_group"
-        rule_dict["source_port"] = request.form["source_port_group"].split(",")[1]
+        rule_dict["source_port"] = _picked_group(request.form, "source_port_group")
+        if not rule_dict["source_port"]:
+            flash_no_group_selected()
+            return
 
     rule_dict["protocol"] = (
         request.form["protocol"] if "protocol" in request.form else ""

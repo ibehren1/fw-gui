@@ -33,7 +33,7 @@
             <div class="form-group">
                 <label for="filter" class="form-label">Filter</label>
                 <select name="filter" id="filter" class="form-select" required>
-                    {% for filter in filter_list %}
+                    {% for filter in filter_list|natsort %}
                     <option value='{{filter[0]}},{{filter[1]}}' {% if filter_name == filter[0] + ',' + filter[1] %}selected{% endif %}>
                         {{filter[0]}}: {{filter[1]}}
                     </option>
@@ -121,7 +121,7 @@
                                 editing posts "target" without the IP version; the jump chain is
                                 always in the filter's own family. -#}
                             {% set current_jump = rule_detail.target if (rule_detail.target and ',' in rule_detail.target) else ((rule_detail.ip_version or (filter_name or '').split(',')[0]) ~ ',' ~ (rule_detail.target or '')) %}
-                            {% for chain in chain_list %}
+                            {% for chain in chain_list|natsort %}
                             <option value='{{chain[0]}},{{chain[1]}}' {% if current_jump == chain[0] ~ ',' ~ chain[1] %}selected{% endif %}>
                                 {{chain[0]}}: {{chain[1]}}
                             </option>
@@ -134,7 +134,7 @@
                                 flowtable name, used as the rule's offload-target. Editing posts
                                 the current target as "target". -#}
                             {% set current_offload = rule_detail.offload_target or (rule_detail.target if rule_detail.action == 'offload' else '') %}
-                            {% for flowtable in flowtable_list %}
+                            {% for flowtable in flowtable_list|natsort(attribute='name') %}
                             <option value="{{ flowtable.name }}" {% if current_offload == flowtable.name %}selected{% endif %}>
                                 {{ flowtable.name }}{% if flowtable.description %} - {{ flowtable.description }}{% endif %}
                             </option>
@@ -154,7 +154,7 @@
                     <div class="action-targets">
                         <select name="interface" id="interface" class="form-select">
                             <option value="">Select interface</option>
-                            {% for interface in interface_list %}
+                            {% for interface in interface_list|natsort(attribute='name') %}
                             <option value="{{ interface.name }}" {% if rule_detail.interface == interface.name %}selected{% endif %}>{{ interface.name }}{% if interface.description %} - {{ interface.description }}{% endif %}{% if interface.type in INTERFACE_TYPES %} [{{ interface.type_label or "Custom" if interface.type == "custom" else INTERFACE_TYPES[interface.type] }}]{% endif %}</option>
                             {% endfor %}
                         </select>
@@ -165,12 +165,16 @@
                     <label class="form-label">Direction</label>
                     <div class="action-targets">
                         <label class="radio-item">
-                            <input type="radio" name="direction" value="inbound" {% if not rule_detail.direction or rule_detail.direction == 'inbound' %}checked{% endif %}>
+                            <input type="radio" name="direction" value="inbound" {% if rule_detail.direction == 'inbound' or (not rule_detail.direction and rule_detail.type != 'edit') %}checked{% endif %}>
                             <span>Inbound</span>
                         </label>
                         <label class="radio-item">
                             <input type="radio" name="direction" value="outbound" {% if rule_detail.direction == 'outbound' %}checked{% endif %}>
                             <span>Outbound</span>
+                        </label>
+                        <label class="radio-item">
+                            <input type="radio" name="direction" value="" {% if not rule_detail.direction and rule_detail.type == 'edit' %}checked{% endif %}>
+                            <span>Unspecified</span>
                         </label>
                     </div>
                 </div>
@@ -198,6 +202,20 @@
             rule.value = suggested;
         }
     });
+})();
+
+// An unspecified direction matches no interface, so the interface picker is
+// greyed out (a disabled select is not posted; the server stores none).
+(function () {
+    const iface = document.getElementById('interface');
+    const radios = document.querySelectorAll('input[name="direction"]');
+    if (!iface || !radios.length) return;
+    function sync() {
+        const picked = document.querySelector('input[name="direction"]:checked');
+        iface.disabled = !!picked && picked.value === '';
+    }
+    radios.forEach(function (r) { r.addEventListener('change', sync); });
+    sync();
 })();
 </script>
 {% endblock body %}

@@ -225,6 +225,33 @@ def test_zone_matrix_unknown_chain_and_catch_all():
     assert c["pppoe0>eth1"]["verdict"] == "replies" and c["pppoe0>eth1"]["services"] == []
 
 
+def test_zone_matrix_chain_default_return_falls_through_to_filter():
+    doc = _doc()
+    fwd = doc["ipv4"]["filters"]["forward"]
+    # A return chain ahead of WAN_IN: its port-limited accept is kept, then
+    # the filter carries on to rule 10 (WAN_IN).
+    doc["ipv4"]["chains"]["WAN_PRE"] = _chain(
+        "return", _cr("10", "accept", "SSH", protocol="tcp", dest_port="22"))
+    fwd["rules"]["1"] = _jump("1", "WAN_PRE", "pppoe0")[1]
+    fwd["rule-order"].insert(0, "1")
+    c = build_model(doc)["families"]["ipv4"]["zones"]["cells"]
+    cell = c["pppoe0>eth1"]
+    assert cell["chain"] == "WAN_IN" and cell["via"] == "forward 10"
+    assert cell["verdict"] == "limited" and cell["services"][0] == "SSH" and "Web" in cell["services"]
+    assert "Chain default: return, back to the filter's next rule." in cell["why"]
+
+
+def test_zone_matrix_chain_default_return_then_filter_default():
+    doc = _doc()
+    doc["ipv4"]["chains"]["LAN_IN"] = _chain("return")
+    c = build_model(doc)["families"]["ipv4"]["zones"]["cells"]
+    # LAN_IN returns, no later forward rule matches eth1: forward default drop.
+    cell = c["eth1>pppoe0"]
+    assert cell["verdict"] == "blocked"
+    assert cell["chain"] == "LAN_IN" and cell["via"] == "forward 20"
+    assert cell["why"][-1] == "No later forward rule matches, so the forward default (drop) applies."
+
+
 def test_empty_and_partial_documents():
     model = build_model({})
     assert model["interfaces"] == [] and model["flowtables"] == []

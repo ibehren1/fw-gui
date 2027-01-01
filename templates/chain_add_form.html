@@ -86,7 +86,7 @@
                 <div class="form-group">
                     <label class="form-label">Default Action</label>
                     <div class="radio-group">
-                        {% set actions = ['accept', 'drop', 'reject'] %}
+                        {% set actions = ['accept', 'drop', 'reject', 'return'] %}
                         {% if current_action not in actions %}{% set actions = actions + [current_action] %}{% endif %}
                         {% for action in actions %}
                         <label class="radio-item">

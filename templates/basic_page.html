@@ -31,7 +31,7 @@
                         {% if not firewall_name %}
                         <option value="" selected disabled>Select…</option>
                         {% endif %}
-                        {% for file in file_list %}
+                        {% for file in file_list|natsort %}
                         <option value="{{ file }}"{% if file == firewall_name %} selected{% endif %}>{{ file }}</option>
                         {% endfor %}
                     </select>

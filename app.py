@@ -58,6 +58,7 @@ from flask_session import Session
 from flask_wtf.csrf import CSRFProtect
 from waitress import serve
 
+from package.natural_sort import natsort
 from package.auth_functions import (
     change_password,
     process_login,
@@ -286,6 +287,8 @@ app.config["UPLOAD_FOLDER"] = "./data/uploads"
 # Interface type names and custom colours for the templates, from one source.
 app.jinja_env.globals["INTERFACE_TYPES"] = INTERFACE_TYPES
 app.jinja_env.globals["CUSTOM_TYPE_COLORS"] = CUSTOM_TYPE_COLORS
+# Dropdown entries in natural, case-insensitive order (eth2 before eth10).
+app.jinja_env.filters["natsort"] = natsort
 # Appended to static asset URLs (?v=...) so an upgrade always fetches its own
 # CSS and JS, past any browser or proxy copy of the previous release's.
 app.jinja_env.globals["ASSET_VERSION"] = (app.config["VERSION"] or "0.0.0").strip()

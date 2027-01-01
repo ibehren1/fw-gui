@@ -1492,12 +1492,20 @@ legend { padding: 0 6px; margin-left: -6px; }
 .viz .band { transition: opacity 0.15s, fill-opacity 0.15s; fill-opacity: 0.32; }
 .viz .band:hover { fill-opacity: 0.6; }
 
-.zm-wrap { overflow: auto; }
+/* The matrix scrolls inside its own box so the header row and the first
+   column can stay in view (position: sticky) while cross-referencing. */
+.zm-wrap { overflow: auto; max-height: calc(100vh - 180px); }
 .zm { border-collapse: separate; border-spacing: 4px; margin: 12px; }
 .zm th { font-weight: 600; color: var(--heading); padding: 4px 8px; text-align: left; white-space: nowrap; }
 .zm th .muted { font-weight: 400; display: block; font-size: 0.82em; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
 .zm thead th { text-align: center; vertical-align: bottom; }
 .zm th.corner { color: var(--muted); font-weight: 400; font-size: 0.82em; text-align: right; }
+/* Opaque, and the spread shadow fills the border-spacing gap so scrolled
+   cells do not show between the sticky headers. */
+.zm thead th, .zm tbody th { position: sticky; background: var(--panel); box-shadow: 0 0 0 4px var(--panel); }
+.zm thead th { top: 0; z-index: 2; }
+.zm tbody th { left: 0; z-index: 1; }
+.zm thead th.corner { left: 0; z-index: 3; }
 .zchip { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
 .zm td { min-width: 140px; height: 66px; vertical-align: top; padding: 6px 8px; border-radius: var(--r); border: 1px solid var(--line); cursor: pointer; font-size: 0.88em; transition: opacity 0.15s, box-shadow 0.15s; }
 .zm td:hover, .zm td.sel, .zm td:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus); }

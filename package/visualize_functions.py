@@ -320,7 +320,7 @@ def _filter_rule_matches(rule, hook, src, dst):
     return hook in ("forward", "input") and iface == src
 
 
-def _chain_verdict(chain, ctx, why):
+def _chain_verdict(chain, ctx, why, carry=None):
     """
     Walks a chain's rules for traffic from ctx's source side to its
     destination side.
@@ -331,9 +331,12 @@ def _chain_verdict(chain, ctx, why):
     protocol, port, or an address that only covers part of a side, or cannot
     be placed) applies to some traffic only: accepts become listed services,
     drops and rejects become exceptions. The first rule with no limits decides
-    everything left, else the chain default.
+    everything left, else the chain default. A return default hands the
+    findings back (``returned``) for the filter's next rule; ``carry`` is
+    what an earlier returning chain found.
     """
-    services, exceptions, replies = [], [], False
+    services, exceptions, replies = carry or ([], [], False)
+    services, exceptions = list(services), list(exceptions)
     for r in chain["rules"]:
         if r["disabled"]:
             continue
@@ -371,6 +374,11 @@ def _chain_verdict(chain, ctx, why):
         why.append(f"Rule {r['n']} ({label}): everything else {PAST[action]}.")
         return _settle(action, services, exceptions, replies)
     default = chain["default"]
+    if default == "return":
+        # Back to the filter, which carries on with its next rule.
+        why.append("Chain default: return, back to the filter's next rule.")
+        return {"returned": True, "services": services, "exceptions": exceptions,
+                "replies": replies}
     why.append(f"Chain default: {default}.")
     return _settle(default, services, exceptions, replies)
 
@@ -393,21 +401,33 @@ def _cell(fam, ctx, src, dst):
     if filt is None:
         return {"verdict": "open", "services": [], "exceptions": [], "chain": None, "via": None,
                 "why": [f"No {hook} filter, so nothing filters this traffic."]}
+    # A chain whose default is return hands what it found (services,
+    # exceptions, replies) back to the filter, which goes on to its next rule.
+    why, services, exceptions, replies, first = [], [], [], False, None
     for rule in filt["rules"]:
         if not _filter_rule_matches(rule, hook, src, dst):
             continue
         chain = next((c for c in fam["chains"] if c["name"] == rule["target"]), None)
-        why = [f"{hook} rule {rule['n']} jumps to {rule['target']}."]
+        why.append(f"{hook} rule {rule['n']} jumps to {rule['target']}.")
+        first = first or rule
         if chain is None:
             why.append(f"Chain {rule['target']} is not in this config.")
-            return {"verdict": "unknown", "services": [], "exceptions": [], "chain": rule["target"],
-                    "via": f"{hook} {rule['n']}", "why": why}
-        out = _chain_verdict(chain, dict(ctx, src=ctx["sides"][src], dst=ctx["sides"][dst]), why)
+            return {"verdict": "unknown", "services": services, "exceptions": exceptions,
+                    "chain": rule["target"], "via": f"{hook} {rule['n']}", "why": why}
+        out = _chain_verdict(chain, dict(ctx, src=ctx["sides"][src], dst=ctx["sides"][dst]), why,
+                             (services, exceptions, replies))
+        if out.get("returned"):
+            services, exceptions, replies = out["services"], out["exceptions"], out["replies"]
+            continue
         out.update(chain=chain["name"], via=f"{hook} {rule['n']}", why=why)
         return out
-    out = _settle(filt["default"], [], [], False)
-    out.update(chain=None, via=None,
-               why=[f"No {hook} rule matches, so the {hook} default ({filt['default']}) applies."])
+    out = _settle(filt["default"], services, exceptions, replies)
+    if first is None:
+        why.append(f"No {hook} rule matches, so the {hook} default ({filt['default']}) applies.")
+        out.update(chain=None, via=None, why=why)
+    else:
+        why.append(f"No later {hook} rule matches, so the {hook} default ({filt['default']}) applies.")
+        out.update(chain=first["target"], via=f"{hook} {first['n']}", why=why)
     return out
 
 

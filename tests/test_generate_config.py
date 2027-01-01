@@ -301,6 +301,37 @@ def test_generate_config_filter_jump(mock_session, patch_read):
     assert "set firewall ipv4 input filter rule 10 description 'Jump to WAN_LOCAL'" in config
 
 
+def test_generate_config_filter_jump_unspecified_direction(mock_session, patch_read):
+    """Filter jump rule with no direction emits no interface match."""
+    data = {
+        "ipv4": {
+            "filters": {
+                "input": {
+                    "rule-order": ["10"],
+                    "description": "Input filter",
+                    "default-action": "accept",
+                    "log": False,
+                    "rules": {
+                        "10": {
+                            "description": "",
+                            "action": "jump",
+                            "interface": "",
+                            "direction": "",
+                            "fw_chain": "WAN_LOCAL",
+                        }
+                    },
+                }
+            }
+        }
+    }
+    patch_read(data)
+
+    message, config = generate_config(mock_session)
+
+    assert "set firewall ipv4 input filter rule 10 jump-target 'WAN_LOCAL'" in config
+    assert not any("interface" in line for line in config if "rule 10" in line)
+
+
 def test_generate_config_filter_outbound_jump(mock_session, patch_read):
     """Filter rule with outbound direction generates outbound-interface."""
     data = {
