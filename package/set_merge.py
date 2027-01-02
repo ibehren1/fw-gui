@@ -43,6 +43,9 @@ _VALUED_KEYS = {
 }
 # Leaves that hold a list: VyOS adds a value instead of replacing it.
 _GROUP_LIST_KEYS = {"address", "network", "port", "mac-address", "interface", "include"}
+# A chain rule's interface match: `<direction>-interface name X` or `group X`.
+_INTERFACE_MATCHES = {"inbound-interface": "inbound_interface",
+                      "outbound-interface": "outbound_interface"}
 _FAMILIES = ("ipv4", "ipv6")
 _HOOKS = ("input", "forward", "output")
 
@@ -88,7 +91,10 @@ def parse_set_lines(text):
         quoted = line.rstrip()[-1:] in ("'", '"')
         # A value needs a key in front of it and sits below the tag nodes
         # (set firewall ipv4 name X / set firewall group address-group G).
-        if len(path) >= 3 and (quoted or (len(path) >= 5 and path[-2] in _VALUED_KEYS)):
+        valued = len(path) >= 5 and (
+            path[-2] in _VALUED_KEYS
+            or (path[-2] == "group" and path[-3] in _INTERFACE_MATCHES))
+        if len(path) >= 3 and (quoted or valued):
             commands.append((tuple(path[:-1]), path[-1]))
         else:
             commands.append((tuple(path), None))
@@ -106,10 +112,19 @@ def _is_list_leaf(path):
     return key == "state"
 
 
+def _is_chain_interface(path):
+    """True for the name / group leaf of a chain rule's interface match."""
+    return (len(path) == 8 and path[1] in _FAMILIES and path[2] == "name" and path[4] == "rule"
+            and path[6] in _INTERFACE_MATCHES and path[7] in ("name", "group"))
+
+
 def build_tree(commands):
     """
     Turns set commands into the VyOS JSON tree of the `firewall` node, as
     `show configuration json` would print it (applied in order, VyOS style).
+
+    One difference: a chain rule's interface name replaces its interface
+    group and the reverse, because VyOS refuses to commit both.
     """
     root = {}
     for path, value in commands:
@@ -133,6 +148,8 @@ def build_tree(commands):
                 values.append(value)
             node[key] = values  # VyOS prints a multi-value leaf as a list, even of one
         else:
+            if _is_chain_interface(path):
+                node.pop("group" if key == "name" else "name", None)
             node[key] = value
     return root
 
@@ -286,6 +303,44 @@ def _label(element):
     return f"flowtable {element[1]}"
 
 
+def _move_interface_lines(merged, parts):
+    """
+    Drops extra-items lines that set the interface of a touched chain rule
+    which now holds that match itself. Before 4.4.33 such lines could only be
+    kept as extra items; left there, they would outlive a later edit of the
+    rule.
+
+    Returns:
+        list: The lines dropped (``merged`` is changed in place).
+    """
+    moved, kept = [], []
+    for item in merged.get("extra-items") or []:
+        if not isinstance(item, str):
+            kept.append(item)
+            continue
+        lines = []
+        for line in item.split("\n"):
+            commands, _ = parse_set_lines(line)
+            path = commands[0][0] if commands else ()
+            if _is_chain_interface(path):
+                element = element_of(path)
+                rule = (_get(merged, element) or {}).get(path[5]) or {}
+                if path[5] in parts.get(element, ()) and rule.get(_INTERFACE_MATCHES[path[6]]):
+                    moved.append(line.strip())
+                    continue
+            lines.append(line)
+        if len(lines) == item.count("\n") + 1:
+            kept.append(item)
+        elif any(line.strip() for line in lines):
+            kept.append("\n".join(lines))
+    if moved:
+        if kept:
+            merged["extra-items"] = kept
+        else:
+            del merged["extra-items"]
+    return moved
+
+
 def merge_set_commands(user_data, text):
     """
     Applies pasted `set firewall` commands to a copy of ``user_data``.
@@ -294,6 +349,7 @@ def merge_set_commands(user_data, text):
         tuple: (merged document, report). The report has ``added`` /
             ``changed`` (element labels), ``unchanged`` (touched but
             identical), ``extra_added`` (lines kept as extra items),
+            ``extra_moved`` (extra items lines now held by their rule),
             ``skipped`` ((line, reason)), ``warnings``, ``interfaces_added``,
             ``lines_added`` / ``lines_removed`` (set commands a push gains or
             loses), and ``applied`` (number of commands read).
@@ -336,6 +392,8 @@ def merge_set_commands(user_data, text):
             new = _splice(element[0], old, new, parts[element])
         if old is None:
             report["added"].append(_label(element))
+            # The whole element is new, rules only extra items held included.
+            parts[element].update(new.get("rule-order") or [])
         elif old == new or _element_commands(element, old) == _element_commands(element, new):
             # Same commands (a legacy document may only spell a default
             # differently): keep the stored element as it is.
@@ -357,6 +415,7 @@ def merge_set_commands(user_data, text):
             report["extra_added"].append(line)
     if extra:
         merged["extra-items"] = extra
+    report["extra_moved"] = _move_interface_lines(merged, parts)
 
     # Interfaces the pasted rules / flowtables name that the config lacks.
     known = {i.get("name") for i in merged.get("interfaces") or [] if isinstance(i, dict)}

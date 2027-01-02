@@ -22,6 +22,7 @@
                 {% if report.unchanged %}<tr><td>Already as pasted</td><td>{% for e in report.unchanged %}<div class="mono">{{ e }}</div>{% endfor %}</td></tr>{% endif %}
                 {% if report.interfaces_added %}<tr><td>Interfaces added</td><td>{% for name in report.interfaces_added %}<div class="mono">{{ name }}</div>{% endfor %}<span class="muted small">names only; set their type and description on the Interfaces page</span></td></tr>{% endif %}
                 <tr><td>Kept as extra items</td><td>{% for line in report.extra_added %}<div class="mono small">{{ line }}</div>{% else %}<span class="muted">none</span>{% endfor %}</td></tr>
+                {% if report.extra_moved %}<tr><td>Moved from extra items</td><td>{% for line in report.extra_moved %}<div class="mono small">{{ line }}</div>{% endfor %}<span class="muted small">now part of the chain rule itself</span></td></tr>{% endif %}
             </tbody>
         </table>
     </div>
@@ -43,6 +44,8 @@
     <div class="block-body">
         {% if nothing %}
         <p class="muted">No change: {{ target }} already holds everything the commands set.</p>
+        {% elif not report.lines_added and not report.lines_removed %}
+        <p class="muted">A push sends the same commands as before; only where they are stored changes.</p>
         {% else %}
 <pre class="set-merge-diff">{% for line in report.lines_removed %}<span class="del">- {{ line }}</span>
 {% endfor %}{% for line in report.lines_added %}<span class="add">+ {{ line }}</span>

@@ -3089,7 +3089,7 @@ def set_commands_preview():
         target=target,
         commands=text,
         digest=_config_digest(user_data),
-        nothing=not report["lines_added"] and not report["lines_removed"],
+        nothing=not (report["lines_added"] or report["lines_removed"] or report["extra_moved"]),
         file_list=list_user_files(session),
         firewall_name=session.get("firewall_name"),
         username=session["username"],
@@ -3123,7 +3123,7 @@ def set_commands_apply():
     except SetMergeError as e:
         flash(str(e), "danger")
         return back
-    if not report["lines_added"] and not report["lines_removed"]:
+    if not (report["lines_added"] or report["lines_removed"] or report["extra_moved"]):
         flash(f"Nothing to change in {target}.", "warning")
         return back
 

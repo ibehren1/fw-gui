@@ -328,6 +328,30 @@ class TestFilters:
             "set firewall ipv4 prerouting raw default-action 'accept'"]
 
 
+class TestChainInterfaces:
+    def test_name_and_group(self):
+        doc, report = _import({"ipv4": {"name": {"wan_out": {
+            "default-action": "drop", "description": "x",
+            **_rule(**{"inbound-interface": {"name": "bond0.41"},
+                       "outbound-interface": {"group": "WANS"}})}}}})
+        rule = doc["ipv4"]["chains"]["wan_out"]["10"]
+        assert (rule["inbound_interface"], rule["inbound_interface_type"]) == ("bond0.41", "interface")
+        assert (rule["outbound_interface"], rule["outbound_interface_type"]) == ("WANS", "interface_group")
+        assert "extra-items" not in doc
+        # The name is offered on the Interfaces page; the group is not one.
+        assert doc["interfaces"] == [{"name": "bond0.41", "description": ""}]
+        assert report["divergence"] == {"not_on_device": [], "missing": []}
+
+    def test_name_and_group_in_one_direction(self):
+        doc, report = _import({"ipv4": {"name": {"c": {
+            "default-action": "drop", "description": "x",
+            **_rule(**{"inbound-interface": {"group": "G", "name": "!eth0"}})}}}})
+        assert doc["ipv4"]["chains"]["c"]["10"]["inbound_interface"] == "!eth0"
+        assert doc["extra-items"] == ["set firewall ipv4 name c rule 10 inbound-interface group 'G'"]
+        assert "interfaces" not in doc
+        assert report["divergence"] == {"not_on_device": [], "missing": []}
+
+
 class TestFlowtables:
     def test_hardware_offload_kept_verbatim(self):
         doc, report = _import({"flowtable": {"ft": {

@@ -206,3 +206,47 @@ class TestMerge:
     def test_nothing_to_apply(self, example):
         with pytest.raises(SetMergeError):
             merge_set_commands(example, "set system host-name fw\n# only comments")
+
+
+class TestChainInterfaces:
+    RULE = "set firewall ipv4 name WAN_IN rule 20 "
+
+    def test_new_rule(self, example):
+        base = "set firewall ipv4 name WAN_IN rule 150 "
+        merged, report = merge_set_commands(example, "\n".join([
+            base + "description 'Allow WFH to Internet'", base + "action 'accept'",
+            base + "inbound-interface name 'bond0.41'", base + "state 'new'"]))
+        rule = merged["ipv4"]["chains"]["WAN_IN"]["150"]
+        assert rule["inbound_interface"] == "bond0.41" and rule["state_new"] is True
+        assert report["extra_added"] == [] and report["interfaces_added"] == ["bond0.41"]
+        assert len(report["lines_added"]) == 4 and report["lines_removed"] == []
+
+    def test_repasting_moves_line_out_of_extra_items(self, example):
+        line = self.RULE + "inbound-interface name 'eth7'"
+        other = "set firewall ipv4 name WAN_IN rule 10 inbound-interface name 'eth7'"
+        example["extra-items"] = ["# note\n" + line + "\n" + other, line]
+        merged, report = merge_set_commands(example, line)
+        assert merged["ipv4"]["chains"]["WAN_IN"]["20"]["inbound_interface"] == "eth7"
+        # Rule 10 was not pasted: its line stays.
+        assert merged["extra-items"] == ["# note\n" + other]
+        assert "inbound_interface" not in merged["ipv4"]["chains"]["WAN_IN"]["10"]
+        assert report["extra_moved"] == [line, line]
+        assert report["lines_added"] == report["lines_removed"] == []
+
+    def test_new_value_replaces_extra_item(self, example):
+        old = self.RULE + "inbound-interface name 'eth7'"
+        example["extra-items"] = [old]
+        merged, report = merge_set_commands(example, self.RULE + "inbound-interface group LANS")
+        rule = merged["ipv4"]["chains"]["WAN_IN"]["20"]
+        assert (rule["inbound_interface"], rule["inbound_interface_type"]) == ("LANS", "interface_group")
+        assert "extra-items" not in merged
+        assert report["lines_added"] == [self.RULE + "inbound-interface group LANS"]
+        assert report["lines_removed"] == [self.RULE + "inbound-interface name eth7"]
+
+    def test_name_and_group_replace_each_other(self, example):
+        example["ipv4"]["chains"]["WAN_IN"]["20"].update(
+            inbound_interface="LANS", inbound_interface_type="interface_group")
+        merged, report = merge_set_commands(example, self.RULE + "inbound-interface name eth7")
+        rule = merged["ipv4"]["chains"]["WAN_IN"]["20"]
+        assert (rule["inbound_interface"], rule["inbound_interface_type"]) == ("eth7", "interface")
+        assert report["extra_added"] == []
