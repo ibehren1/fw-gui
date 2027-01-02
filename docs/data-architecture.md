@@ -292,6 +292,8 @@ Nothing from the overlay is stored.
 | `dest_address` + `dest_address_type` | `address` or `*_group` |
 | `dest_port` + `dest_port_type` | `port` or `port_group` |
 | `source_address`/`source_port` (+ `_type`) | same, source side |
+| `inbound_interface` + `inbound_interface_type` | as of 4.4.32, optional: interface name (or a VyOS pattern such as `eth*`, `!eth0`) with type `interface`, or a group name with type `interface_group`. Both absent when the rule matches any interface |
+| `outbound_interface` + `outbound_interface_type` | same, outbound side |
 | `state_est` / `state_inv` / `state_new` / `state_rel` | presence flags |
 | `rule_disable`, `logging` | presence flags |
 | `last_used` | presence flag; stored whatever the release, emitted only while the config's VyOS release enables it |
