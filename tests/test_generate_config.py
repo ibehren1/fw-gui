@@ -18,6 +18,7 @@ from package.generate_config import (
     build_merge_config,
     download_json_data,
     generate_config,
+    render_config,
 )
 
 
@@ -1114,3 +1115,33 @@ def test_last_used_all_rules_ignored_when_rolling_off(mock_session, patch_read):
     _, config = generate_config(mock_session)
 
     assert not any("last-used" in line for line in config)
+
+
+class TestChainRuleInterface:
+    """Inbound / outbound interface match on a chain rule."""
+
+    def _lines(self, **fields):
+        doc = {"ipv4": {"chains": {"wan_out": {
+            "rule-order": ["150"], "150": _make_chain_rule(**fields)}}}}
+        return [line for line in render_config(doc) if line.startswith("set ")]
+
+    def test_inbound_name(self):
+        base = "set firewall ipv4 name wan_out rule 150 "
+        assert self._lines(description="Allow WFH to Internet", state_new=True,
+                           inbound_interface="bond0.41",
+                           inbound_interface_type="interface") == [
+            base + "description 'Allow WFH to Internet'",
+            base + "action 'accept'",
+            base + "inbound-interface name 'bond0.41'",
+            base + "state 'new'",
+        ]
+
+    def test_both_directions_and_group(self):
+        lines = self._lines(inbound_interface="LANS", inbound_interface_type="interface_group",
+                            outbound_interface="it's", outbound_interface_type="interface")
+        base = "set firewall ipv4 name wan_out rule 150 "
+        assert base + "inbound-interface group 'LANS'" in lines
+        assert base + "outbound-interface name 'it'\\''s'" in lines
+
+    def test_absent_by_default(self):
+        assert self._lines() == ["set firewall ipv4 name wan_out rule 150 action 'accept'"]

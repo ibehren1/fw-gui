@@ -56,6 +56,7 @@
                     <th>Description</th>
                     <th>Action</th>
                     <th>Proto</th>
+                    <th>Interface</th>
                     <th>Source</th>
                     <th>Destination</th>
                     <th>State</th>
@@ -79,6 +80,7 @@
                     <td class="desc">{{ rule.description }}{% if rule.rule_disable %}<span class="pill pill-off">disabled</span>{% endif %}{% if 'last_used' in rolling_features and (rule.last_used or last_used_all) %}<span class="pill pill-info">last-used</span>{% endif %}</td>
                     <td><span class="act act-{{ rule.action }}">{{ rule.action }}</span></td>
                     <td class="mono">{% if rule.protocol %}{{ rule.protocol }}{% else %}<span class="muted">all</span>{% endif %}</td>
+                    <td>{{ ui.interfaces(rule, ip_version) }}</td>
                     <td>{{ ui.endpoint(rule.source_address, rule.source_address_type, rule.source_port, rule.source_port_type, rule.source_address_group, rule.source_port_group, ip_version) }}</td>
                     <td>{{ ui.endpoint(rule.dest_address, rule.dest_address_type, rule.dest_port, rule.dest_port_type, rule.dest_address_group, rule.dest_port_group, ip_version) }}</td>
                     <td class="nowrap">{{ ui.states(rule) }}</td>
@@ -126,6 +128,8 @@
                             <input type="hidden" name="ip_version" value="{{ ip_version }}">
                             <input type="hidden" name="rule_disable" value="{{ rule.rule_disable }}">
                             {% if rule.last_used %}<input type="hidden" name="last_used" value="True">{% endif %}
+                            <input type="hidden" name="inbound_interface" value="{% if rule.inbound_interface %}{{ rule.inbound_interface_type or 'interface' }},{{ rule.inbound_interface }}{% endif %}">
+                            <input type="hidden" name="outbound_interface" value="{% if rule.outbound_interface %}{{ rule.outbound_interface_type or 'interface' }},{{ rule.outbound_interface }}{% endif %}">
                             <input type="hidden" name="dest_address_type" value="{{ rule.dest_address_type }}">
                             <input type="hidden" name="dest_address" value="{{ rule.dest_address }}">
                             <input type="hidden" name="dest_address_group" value="{{ rule.dest_address_group }}">
@@ -148,9 +152,9 @@
                     </td>
                 </tr>
                 {% else %}
-                <tr class="empty-rules"><td colspan="9">No rules yet.</td></tr>
+                <tr class="empty-rules"><td colspan="10">No rules yet.</td></tr>
                 {% endfor %}
-                {{ ui.default_row(chain_defaults[ip_version][key] if chain_defaults and chain_defaults[ip_version] else None, "chain", ["any", "any", "any", "any"]) }}
+                {{ ui.default_row(chain_defaults[ip_version][key] if chain_defaults and chain_defaults[ip_version] else None, "chain", ["any", "any", "any", "any", "any"]) }}
             </tbody>
         </table>
         </div>

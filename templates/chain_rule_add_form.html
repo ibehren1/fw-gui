@@ -115,6 +115,7 @@
             <div class="tabs-nav">
                 <button type="button" class="tab-btn active" data-tab="source">Source</button>
                 <button type="button" class="tab-btn" data-tab="destination">Destination</button>
+                <button type="button" class="tab-btn" data-tab="interface">Interface</button>
                 <button type="button" class="tab-btn" data-tab="advanced">State, Protocol & Options</button>
             </div>
             
@@ -335,6 +336,52 @@
             </div>
             
             
+            <!-- Interface Tab -->
+            <div class="tab-content" id="interface-tab">
+                <h3 class="tab-title">Interface Configuration</h3>
+                <div class="advanced-config">
+                    {% for field, label in [("inbound_interface", "Inbound Interface"), ("outbound_interface", "Outbound Interface")] %}
+                    {%- set current = rule_detail[field] or "" %}
+                    {%- set listed = namespace(found=not current) %}
+                    <div class="form-group">
+                        <label for="{{ field }}" class="form-label">{{ label }}</label>
+                        <select name="{{ field }}" id="{{ field }}" class="form-select">
+                            <option value="">Any</option>
+                            {% if interface_list %}
+                            <optgroup label="Interfaces">
+                                {% for interface in interface_list|natsort(attribute='name') %}
+                                {%- set value = "interface," ~ interface.name %}
+                                {%- if value == current %}{% set listed.found = true %}{% endif %}
+                                <option value="{{ value }}" {% if value == current %}selected{% endif %}>{{ interface.name }}{% if interface.description %} - {{ interface.description }}{% endif %}</option>
+                                {% endfor %}
+                            </optgroup>
+                            {% endif %}
+                            {% set interface_groups = group_list|selectattr('group_type', 'equalto', 'interface-group')|unique(attribute='group_name')|list %}
+                            {% if interface_groups %}
+                            <optgroup label="Interface Groups">
+                                {% for group in interface_groups|natsort(attribute='group_name') %}
+                                {%- set value = "interface_group," ~ group.group_name %}
+                                {%- if value == current %}{% set listed.found = true %}{% endif %}
+                                <option value="{{ value }}" {% if value == current %}selected{% endif %}>{{ group.group_name }}</option>
+                                {% endfor %}
+                            </optgroup>
+                            {% endif %}
+                            {#- An imported pattern (eth*, !eth0) or a name since removed:
+                                keep it, or saving the rule would widen it to any. -#}
+                            {% if not listed.found %}
+                            <option value="{{ current }}" selected>{{ current.split(",", 1)[1] }} (not in list)</option>
+                            {% endif %}
+                        </select>
+                    </div>
+                    {% endfor %}
+                </div>
+                <p class="form-help">
+                    Both can be set; the rule then matches only traffic between the two. Traffic to the router itself
+                    (input filter) has no outbound interface, and traffic from it (output filter) has no inbound one,
+                    so such a match never applies there.
+                </p>
+            </div>
+
             <!-- State, Protocol & Options Tab -->
             <div class="tab-content" id="advanced-tab">
                 <h3 class="tab-title">State, Protocol & Options</h3>
