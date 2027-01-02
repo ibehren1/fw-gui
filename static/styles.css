@@ -616,9 +616,10 @@ table.grid { width: 100%; border-collapse: collapse; }
 .grid.rules th:nth-child(1), .grid.rules-filter th:nth-child(1) { width: 88px; }   /* # (999999) */
 .grid.rules th:nth-child(3), .grid.rules-filter th:nth-child(3) { width: 112px; }  /* action: CONTINUE */
 .grid.rules th:nth-child(4) { width: 96px; }                                       /* proto: tcp_udp */
-.grid.rules th:nth-child(7) { width: 148px; }                                      /* state: EST REL NEW INV */
-.grid.rules th:nth-child(8) { width: 56px; }                                       /* log */
-.grid.rules th:nth-child(9), .grid.rules-filter th:nth-child(7) { width: 144px; }  /* row actions */
+.grid.rules th:nth-child(5) { width: 130px; }                                      /* interface: out bond0.1234 */
+.grid.rules th:nth-child(8) { width: 148px; }                                      /* state: EST REL NEW INV */
+.grid.rules th:nth-child(9) { width: 56px; }                                       /* log */
+.grid.rules th:nth-child(10), .grid.rules-filter th:nth-child(7) { width: 144px; }  /* row actions */
 .grid.rules-filter th:nth-child(4) { width: 22%; }
 .grid.rules-filter th:nth-child(5) { width: 14%; }
 .grid.rules-filter th:nth-child(6) { width: 12%; }
@@ -629,7 +630,7 @@ table.grid { width: 100%; border-collapse: collapse; }
 /* Below these widths the free-text columns would be narrower than their
    headers; scroll the table inside its panel instead. */
 .table-scroll { overflow-x: auto; }
-.table-scroll > .grid.rules { min-width: 1020px; }
+.table-scroll > .grid.rules { min-width: 1140px; }
 .table-scroll > .grid.rules-filter { min-width: 820px; }
 .grid .chips { white-space: normal; }
 .grid .col-name { width: 200px; }
@@ -974,7 +975,7 @@ legend { padding: 0 6px; margin-left: -6px; }
     background: var(--panel);
     padding: 10px 14px 12px;
 }
-#advanced-tab { grid-column: 1 / -1; }
+#interface-tab, #advanced-tab { grid-column: 1 / -1; }
 .tab-title {
     font-size: 0.78em;
     font-weight: 700;

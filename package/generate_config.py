@@ -421,6 +421,20 @@ def render_config(user_data):
                         f"set firewall {ip_version} name {fw_chain} rule {rule} action {_vq(action)}"
                     )
 
+                    # Inbound / outbound interface (name or interface group)
+                    for direction in ("inbound", "outbound"):
+                        interface = rule_data.get(f"{direction}_interface")
+                        if not interface:
+                            continue
+                        match_key = (
+                            "group"
+                            if rule_data.get(f"{direction}_interface_type") == "interface_group"
+                            else "name"
+                        )
+                        config.append(
+                            f"set firewall {ip_version} name {fw_chain} rule {rule} {direction}-interface {match_key} {_vq(interface)}"
+                        )
+
                     # Destination
                     if dest_address != "":
                         if dest_address_type == "address":

@@ -424,3 +424,43 @@ def test_filter_add_rejects_bad_type_or_version(auth_client, store, ip_version, 
     assert resp.headers["Location"].endswith("/filter_add")
     assert set(store.data) == set(before)
     assert set(store.data["ipv4"]["filters"]) == before_filters
+
+
+# ---------------------------------------------------------------------------
+# Chain rule interface match
+# ---------------------------------------------------------------------------
+def _rule_edit_form(auth_client, **fields):
+    interfaces = [{"name": "bond0.41", "description": "WFH"}, {"name": "eth0", "description": ""}]
+    groups = [{"ip_version": "ipv4", "group_name": "WANS", "group_desc": "",
+               "group_type": "interface-group", "group_value": ["eth0"]}]
+    with patch("app.list_interfaces", return_value=interfaces), \
+            patch("app.assemble_detail_list_of_groups", return_value=groups):
+        resp = auth_client.post("/chain_rule_add", data={
+            "type": "edit", "chain": "ipv4,WAN_LOCAL", "name": "10", "action": "accept", **fields})
+    assert resp.status_code == 200
+    return resp.get_data(as_text=True)
+
+
+def test_chain_rule_edit_preselects_interfaces(auth_client, store):
+    body = _rule_edit_form(auth_client, inbound_interface="interface,bond0.41",
+                           outbound_interface="interface_group,WANS")
+    assert body.count('<option value="interface,bond0.41" selected>') == 1
+    assert body.count('<option value="interface_group,WANS" selected>') == 1
+    assert "(not in list)" not in body
+
+
+def test_chain_rule_edit_keeps_unlisted_interface(auth_client, store):
+    body = _rule_edit_form(auth_client, inbound_interface="interface,!eth0", outbound_interface="")
+    assert '<option value="interface,!eth0" selected>!eth0 (not in list)</option>' in body
+    assert body.count("(not in list)") == 1
+
+
+def test_chain_view_shows_and_posts_interfaces(auth_client, store):
+    store.data["ipv4"]["chains"]["WAN_LOCAL"]["10"].update(
+        inbound_interface="bond0.41", inbound_interface_type="interface",
+        outbound_interface="WANS", outbound_interface_type="interface_group")
+    body = auth_client.get("/chain_view").get_data(as_text=True)
+    assert '<span class="mono">bond0.41</span>' in body
+    assert 'data-ref="ipv4|interface-group|WANS"' in body
+    assert 'name="inbound_interface" value="interface,bond0.41"' in body
+    assert 'name="outbound_interface" value="interface_group,WANS"' in body

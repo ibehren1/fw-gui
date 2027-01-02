@@ -1401,6 +1401,7 @@ def chain_rule_add():
                 file_list=file_list,
                 snapshot_list=snapshot_list,
                 group_list=group_list,
+                interface_list=list_interfaces(session),
                 firewall_name=session["firewall_name"],
                 username=session["username"],
                 **session_release_context(session),
@@ -1432,6 +1433,7 @@ def chain_rule_add():
             file_list=file_list,
             snapshot_list=snapshot_list,
             group_list=group_list,
+            interface_list=list_interfaces(session),
             firewall_name=session["firewall_name"],
             username=session["username"],
             **session_release_context(session),
@@ -3087,7 +3089,7 @@ def set_commands_preview():
         target=target,
         commands=text,
         digest=_config_digest(user_data),
-        nothing=not report["lines_added"] and not report["lines_removed"],
+        nothing=not (report["lines_added"] or report["lines_removed"] or report["extra_moved"]),
         file_list=list_user_files(session),
         firewall_name=session.get("firewall_name"),
         username=session["username"],
@@ -3121,7 +3123,7 @@ def set_commands_apply():
     except SetMergeError as e:
         flash(str(e), "danger")
         return back
-    if not report["lines_added"] and not report["lines_removed"]:
+    if not (report["lines_added"] or report["lines_removed"] or report["extra_moved"]):
         flash(f"Nothing to change in {target}.", "warning")
         return back
 

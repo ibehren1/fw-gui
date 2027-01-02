@@ -137,8 +137,8 @@ def test_group_usage_orphans_and_sharing():
     assert _by(v4["groups"], "OLD")["orphan"] is True
     assert _by(v4["groups"], "OLD")["values"] == ["10.1.0.50"]
     assert _by(v4["groups"], "MGMT")["used_by"] == [{"chain": "WAN_LOCAL", "n": "20"}]
-    # Interface groups cannot be referenced by modelled rules: never "unused".
-    assert _by(v4["groups"], "IFS")["orphan"] is False
+    # Chain rules can match interface groups, so one nothing uses is unused.
+    assert _by(v4["groups"], "IFS")["orphan"] is True
     # A port group only IPv6 uses is not unused under IPv4, and shows under IPv6.
     v6only = _by(v4["groups"], "V6ONLY_PORTS")
     assert v6only["orphan"] is False and v6only["used_elsewhere"] is True and v6only["used_by"] == []
@@ -269,10 +269,10 @@ def test_empty_and_partial_documents():
 
 def test_rule_label_falls_back_to_match():
     r = {"n": "7", "description": "", "protocol": "udp", "dport": {"kind": "group", "value": "DNS"},
-         "src": {"kind": "address", "value": "10.0.0.1"}, "dst": None}
+         "src": {"kind": "address", "value": "10.0.0.1"}, "dst": None, "iif": None, "oif": None}
     assert rule_label(r) == "udp @DNS from 10.0.0.1"
     assert rule_label({"n": "7", "description": "", "protocol": "", "dport": None,
-                       "src": None, "dst": None}) == "rule 7"
+                       "src": None, "dst": None, "iif": None, "oif": None}) == "rule 7"
 
 
 # --- interface addresses ------------------------------------------------------
@@ -348,3 +348,61 @@ def test_router_addresses_and_ipv6():
     assert c["pppoe0>router"]["services"] == ["To eth1 IP"]
     z6 = build_model(doc)["families"]["ipv6"]["zones"]
     assert z6["networks"]["eth1"] == ["fd00:1::/64"] and z6["networks"]["eth2"] == []
+
+
+def _bound_doc(**fields):
+    """LAN_IN drops by default and accepts only what its one rule matches."""
+    doc = _doc()
+    doc["ipv4"]["chains"]["LAN_IN"] = _chain("drop", _cr("10", "accept", **fields))
+    doc["ipv4"]["filters"]["forward"]["rules"]["20"].update(interface="", direction="")
+    doc["ipv4"]["filters"]["forward"]["rule-order"] = ["20"]
+    return doc
+
+
+def _open_cells(doc):
+    cells = build_model(doc)["families"]["ipv4"]["zones"]["cells"]
+    return {k for k, c in cells.items() if "router" not in k and c["verdict"] == "open"}
+
+
+def test_zone_matrix_chain_rule_interfaces():
+    doc = _bound_doc(inbound_interface="eth1", inbound_interface_type="interface")
+    assert _open_cells(doc) == {"eth1>eth2", "eth1>pppoe0"}
+    cell = build_model(doc)["families"]["ipv4"]["zones"]["cells"]["eth2>eth1"]
+    assert cell["verdict"] == "blocked"
+    assert "Rule 10 (in eth1) is skipped: its inbound interface is eth1, not eth2." in cell["why"]
+    assert _open_cells(_bound_doc(
+        inbound_interface="eth*", inbound_interface_type="interface",
+        outbound_interface="pppoe0", outbound_interface_type="interface",
+    )) == {"eth1>pppoe0", "eth2>pppoe0"}
+    assert _open_cells(_bound_doc(
+        inbound_interface="!eth*", inbound_interface_type="interface",
+    )) == {"pppoe0>eth1", "pppoe0>eth2"}
+
+
+def test_zone_matrix_chain_rule_interface_groups():
+    doc = _bound_doc(inbound_interface="IFS", inbound_interface_type="interface_group")
+    assert _open_cells(doc) == {"eth1>eth2", "eth1>pppoe0"}
+    group = _by(build_model(doc)["families"]["ipv4"]["groups"], "IFS")
+    assert group["orphan"] is False and group["used_by"] == [{"chain": "LAN_IN", "n": "10"}]
+    doc = _bound_doc(outbound_interface="!IFS", outbound_interface_type="interface_group")
+    assert _open_cells(doc) == {"eth1>eth2", "eth1>pppoe0", "eth2>pppoe0", "pppoe0>eth2"}
+    # A group the config lacks: some traffic only, never open.
+    doc = _bound_doc(inbound_interface="GONE", inbound_interface_type="interface_group")
+    assert _open_cells(doc) == set()
+    cells = build_model(doc)["families"]["ipv4"]["zones"]["cells"]
+    assert cells["eth1>eth2"]["services"] == ["in @GONE"]
+
+
+def test_zone_matrix_router_has_no_outbound_interface():
+    doc = _doc()
+    doc["ipv4"]["chains"]["WAN_LOCAL"] = _chain("drop", _cr(
+        "10", "accept", outbound_interface="eth1", outbound_interface_type="interface"))
+    cell = build_model(doc)["families"]["ipv4"]["zones"]["cells"]["pppoe0>router"]
+    assert cell["verdict"] == "blocked"
+
+
+def test_interfaces_named_only_by_chain_rules():
+    names = [i["name"] for i in build_model(_bound_doc(
+        inbound_interface="wg9", inbound_interface_type="interface",
+        outbound_interface="!wg8", outbound_interface_type="interface"))["interfaces"]]
+    assert "wg9" in names and "!wg8" not in names

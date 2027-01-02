@@ -70,6 +70,15 @@
 {%- if not address and not port %}<span class="muted">any</span>{% endif -%}
 {%- endmacro %}
 
+{#- A chain rule's inbound / outbound interface match. -#}
+{% macro interfaces(rule, ip_version="ipv4") -%}
+{%- for label, name, type in [("in", rule.inbound_interface, rule.inbound_interface_type), ("out", rule.outbound_interface, rule.outbound_interface_type)] if name -%}
+<div><span class="muted">{{ label }}</span> {% if type == "interface_group" %}{{ group_ref(ip_version, "interface_group", name) }}{% else %}<span class="mono">{{ name }}</span>{% endif %}</div>
+{%- else -%}
+<span class="muted">any</span>
+{%- endfor -%}
+{%- endmacro %}
+
 {% macro states(rule) -%}
 {%- set s = [] -%}
 {%- if rule.state_est %}{% set _ = s.append("EST") %}{% endif -%}

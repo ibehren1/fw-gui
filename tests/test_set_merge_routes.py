@@ -121,3 +121,15 @@ def test_upload_file(auth_client, store):
     assert "+ set firewall ipv4 name WAN_IN rule 10 log" in body
     # the uploaded text is carried to Apply
     assert "set firewall ipv4 name WAN_IN rule 10 log" in body.split('name="set_commands" hidden>')[1]
+
+
+def test_apply_when_only_moving_an_extra_item(auth_client, store):
+    line = "set firewall ipv4 name WAN_IN rule 10 inbound-interface name 'eth7'"
+    store["doc"]["extra-items"] = [line]
+    body = _preview(auth_client, line).get_data(as_text=True)
+    assert "Moved from extra items" in body and "No change" not in body
+    resp = auth_client.post("/set_commands_apply", data={
+        "target": "test_firewall", "digest": _hidden(body, "digest"), "set_commands": line})
+    assert resp.status_code == 302 and len(store["writes"]) == 1
+    assert "extra-items" not in store["doc"]
+    assert store["doc"]["ipv4"]["chains"]["WAN_IN"]["10"]["inbound_interface"] == "eth7"

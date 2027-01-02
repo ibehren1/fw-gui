@@ -389,6 +389,18 @@ class _Builder:
             stored["protocol"] = protocol
             self.take(path + ("protocol",), protocol)
 
+        for direction in ("inbound", "outbound"):
+            match = rule.get(f"{direction}-interface")
+            if not isinstance(match, dict):
+                continue
+            for vyos_key, kind in (("name", "interface"), ("group", "interface_group")):
+                value = _text(match.get(vyos_key))
+                if value:
+                    stored[f"{direction}_interface"] = value
+                    stored[f"{direction}_interface_type"] = kind
+                    self.take(path + (f"{direction}-interface", vyos_key), value)
+                    break
+
         for side, prefix in (("destination", "dest"), ("source", "source")):
             match = rule.get(side)
             if isinstance(match, dict):
@@ -553,6 +565,11 @@ class _Builder:
                 for rule in filt["rules"].values():
                     if rule["interface"]:
                         add(rule["interface"], {})
+            for chain in (self.doc.get(version, {}).get("chains") or {}).values():
+                for number in chain["rule-order"]:
+                    for field in ("inbound_interface", "outbound_interface"):
+                        if chain[number].get(f"{field}_type") == "interface":
+                            add(chain[number][field], {})
         for flowtable in self.doc.get("flowtables", []):
             for iface in flowtable["interfaces"]:
                 add(iface, {})

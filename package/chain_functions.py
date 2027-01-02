@@ -31,6 +31,11 @@ from package.rule_order_functions import (
     RESEQUENCE_STEP,
 )
 
+# A chain rule's interface matches; each is stored with a "<field>_type".
+# Both keys are absent when the rule matches any interface.
+INTERFACE_MATCH_FIELDS = ("inbound_interface", "outbound_interface")
+INTERFACE_MATCH_TYPES = ("interface", "interface_group")
+
 
 def add_rule_to_data(session, request):
     """
@@ -60,6 +65,9 @@ def add_rule_to_data(session, request):
         state_inv: Optional, enables invalid state matching
         state_new: Optional, enables new state matching
         state_rel: Optional, enables related state matching
+        inbound_interface: Optional "<type>,<name>", type interface or
+            interface_group; empty or missing matches any interface
+        outbound_interface: Optional, same format
 
     The function:
     1. Reads the existing user data file
@@ -104,6 +112,19 @@ def add_rule_to_data(session, request):
     if "last_used" in request.form:
         rule_dict["last_used"] = True
     rule_dict["action"] = request.form["action"]
+
+    # Process inbound / outbound interface
+    for field in INTERFACE_MATCH_FIELDS:
+        picked = request.form.get(field, "").strip()
+        if not picked:
+            continue
+        kind, _, name = picked.partition(",")
+        name = name.strip()
+        if kind not in INTERFACE_MATCH_TYPES or not name:
+            flash("Select an interface or interface group from the list.", "danger")
+            return
+        rule_dict[field] = name
+        rule_dict[f"{field}_type"] = kind
 
     # Process destination
     if request.form["dest_address_type"] == "address":

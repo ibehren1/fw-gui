@@ -46,6 +46,7 @@ The web-based FW-GUI allows the user to visually:
 - Create and manage interfaces, colour-coded by type (Public WAN, Private WAN, LAN, DMZ, or a custom label and colour), with their addresses (imported, pulled from the firewall, or typed in) for the Visualize zone matrix
 - Create and manage group objects (address, network, port, MAC, domain and interface groups)
 - Create and manage firewall chains and filters, shown as compact rule tables with each chain's or filter's default action as its last row
+- Match traffic in a chain rule by its inbound or outbound interface, or by an interface group
 - See a group's type and values by hovering over it in a rule
 - **Visualize** a configuration as a packet-flow diagram, a reference map, a zone matrix (who can talk to whom) or a rule sankey, and download it as SVG ([details](#visualizing-a-configuration))
 - Create and manage flowtables
@@ -142,6 +143,7 @@ The import always creates a **new** configuration; it never changes an existing 
 
 - The commands are applied the way VyOS would apply them on top of the configuration. A setting is replaced, a group gains the value, and a partial line such as `set firewall ipv4 name WAN_IN rule 10 log` changes only that rule.
 - Rules, chains and groups the commands do not mention are left exactly as they are.
+- Interface matches on chain rules that an older version kept as extra configuration move into the rule when you paste them again.
 - Firewall settings FW-GUI has no field for go to **Extra configuration**, as with the import. Interfaces named by new rules are added to the Interfaces page (names only).
 - Only `set firewall` lines are applied. Other lines (`set system ...`, `delete ...`) are listed as skipped.
 
@@ -216,6 +218,7 @@ A rule list tells you what each rule says; a picture tells you what the whole fi
 
 The zone matrix is most accurate when FW-GUI knows each interface's **addresses**, so it can tell which networks sit behind it:
 - A rule limited to an address or group that can't reach an interface is skipped for it.
+- A chain rule that matches an inbound or outbound interface is skipped for every other interface.
 - A rule whose limit covers an interface's whole subnet decides for it. That's why a "drop to `LAN_NETS`" rule shows the DMZ → LAN cell as blocked.
 - An interface with no static address, such as a DHCP or PPPoE WAN, stands for everything not behind another interface.
 
@@ -248,7 +251,7 @@ The first time you log in you are asked to choose a dark or light theme; it is s
 
 ### The example configuration
 
-Every new account starts with a configuration named **example**: a worked six-zone network that uses every FW-GUI feature (all group types, input/forward/output filters, inbound and outbound jumps, a flowtable with an offload rule, extra configuration, interface types and addresses, and rules that are disabled, logged or marked for last-used). Open **Visualize** on it to see the policy.
+Every new account starts with a configuration named **example**: a worked six-zone network that uses every FW-GUI feature (all group types, input/forward/output filters, inbound and outbound jumps, a chain rule that matches an interface group, a flowtable with an offload rule, extra configuration, interface types and addresses, and rules that are disabled, logged or marked for last-used). Open **Visualize** on it to see the policy.
 
 | Zone | Interface | IPv4 / IPv6 | May reach |
 |------|-----------|-------------|-----------|

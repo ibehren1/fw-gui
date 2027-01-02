@@ -15,6 +15,7 @@ and under test, so the browser only lays things out:
 The model is read-only and never written back.
 """
 
+import fnmatch
 import ipaddress
 import logging
 import re
@@ -39,10 +40,11 @@ RULE_GROUP_TYPES = {
     "domain_group": "domain-group",
     "mac_group": "mac-group",
     "port_group": "port-group",
+    "interface_group": "interface-group",
 }
 
-# Group types a chain or filter rule can reference. Others (interface-group)
-# can still be used from extra config, so they are never called unused.
+# Group types a chain rule can reference. Any other type an imported config
+# carries is never called unused.
 REFERENCEABLE_GROUP_TYPES = set(RULE_GROUP_TYPES.values())
 
 ROUTER = "router"
@@ -102,6 +104,27 @@ def _port(rule, side):
     return {"kind": "port", "value": value}
 
 
+def _interface(rule, direction):
+    """
+    Interface side of a chain rule: None, an interface name (or a VyOS
+    pattern such as eth* or !eth0), or an interface group reference. A
+    negated group (!NAME) keeps the bare name as its value, with negate set.
+    """
+    value = rule.get(f"{direction}_interface")
+    if not value:
+        return None
+    if rule.get(f"{direction}_interface_type") == "interface_group":
+        return {"kind": "group", "value": value.lstrip("!"), "group_type": "interface-group",
+                "negate": value.startswith("!")}
+    return {"kind": "interface", "value": value}
+
+
+def _interface_text(match):
+    if match["kind"] == "group":
+        return ("!" if match["negate"] else "") + "@" + match["value"]
+    return match["value"]
+
+
 def _states(rule):
     return [s for s in ("est", "rel", "new", "inv") if rule.get(f"state_{s}")]
 
@@ -119,6 +142,8 @@ def _chain_rule(n, rule):
         "dst": _endpoint(rule, "dest"),
         "sport": _port(rule, "source"),
         "dport": _port(rule, "dest"),
+        "iif": _interface(rule, "inbound"),
+        "oif": _interface(rule, "outbound"),
     }
 
 
@@ -138,7 +163,7 @@ def _filter_rule(n, rule):
 
 def _group_refs(rule):
     """The group references (endpoint dicts) a modelled chain rule holds."""
-    return [x for x in (rule["src"], rule["dst"], rule["sport"], rule["dport"])
+    return [x for x in (rule["src"], rule["dst"], rule["sport"], rule["dport"], rule["iif"], rule["oif"])
             if x and x["kind"] == "group"]
 
 
@@ -164,6 +189,10 @@ def rule_label(rule):
         parts.append("from " + ("@" if rule["src"]["kind"] == "group" else "") + rule["src"]["value"])
     if rule["dst"]:
         parts.append("to " + ("@" if rule["dst"]["kind"] == "group" else "") + rule["dst"]["value"])
+    if rule["iif"]:
+        parts.append("in " + _interface_text(rule["iif"]))
+    if rule["oif"]:
+        parts.append("out " + _interface_text(rule["oif"]))
     return " ".join(parts) or f"rule {rule['n']}"
 
 
@@ -306,6 +335,21 @@ class _Groups:
             return None
         return parse_networks(g["values"], version)
 
+    def matches_interface(self, match, name):
+        """
+        Does an interface match catch this interface? None when its group is
+        not in the config. An empty name is the router's own end, which only
+        a negated match catches.
+        """
+        if match["kind"] == "interface":
+            negate, patterns = match["value"].startswith("!"), [match["value"].lstrip("!")]
+        else:
+            g = self.by_key.get((match.get("store"), match["group_type"], match["value"]))
+            if g is None:
+                return None
+            negate, patterns = match["negate"], g["values"]
+        return any(fnmatch.fnmatchcase(name, p) for p in patterns) != negate
+
 
 def _filter_rule_matches(rule, hook, src, dst):
     """Does a filter jump rule catch traffic from src to dst on this hook?"""
@@ -325,6 +369,7 @@ def _chain_verdict(chain, ctx, why, carry=None):
     Walks a chain's rules for traffic from ctx's source side to its
     destination side.
 
+    A rule bound to another inbound or outbound interface is skipped.
     A rule's source and destination limits are checked against the networks
     known for each side: a limit that cannot reach a side skips the rule, one
     covering the whole side does not narrow it. Anything still limited (by
@@ -344,6 +389,20 @@ def _chain_verdict(chain, ctx, why, carry=None):
         if action not in ("accept", "drop", "reject"):
             continue  # continue (or anything unknown) passes to the next rule
         label = rule_label(r)
+        skip, unsure = None, False
+        for key, side, word in (("iif", ctx["src"], "inbound"), ("oif", ctx["dst"], "outbound")):
+            if r[key] is None:
+                continue
+            hit = ctx["groups"].matches_interface(r[key], "" if side.name == ROUTER else side.name)
+            if hit is None:
+                unsure = True
+            elif not hit:
+                skip = skip or (f"Rule {r['n']} ({label}) is skipped: its {word} interface is "
+                                f"{_interface_text(r[key])}, not "
+                                + ("the router itself." if side.name == ROUTER else f"{side.name}."))
+        if skip:
+            why.append(skip)
+            continue
         cover = {}
         for side_key, ep in (("src", r["src"]), ("dst", r["dst"])):
             side = ctx["src"] if side_key == "src" else ctx["dst"]
@@ -362,7 +421,7 @@ def _chain_verdict(chain, ctx, why, carry=None):
                 why.append(f"Rule {r['n']}: replies to existing connections accepted.")
             continue
         narrow = ((r["protocol"] not in ("", "all")) or r["sport"] or r["dport"]
-                  or "some" in cover.values())
+                  or unsure or "some" in cover.values())
         if narrow:
             if action == "accept":
                 services.append(label)
@@ -515,6 +574,10 @@ def _interfaces(user_data, families):
     for fam in families.values():
         for f in fam["filters"]:
             mentioned += [r["interface"] for r in f["rules"] if r["interface"]]
+        for c in fam["chains"]:
+            # Names only: a pattern (eth*, !eth0) is not an interface.
+            mentioned += [m["value"] for r in c["rules"] for m in (r["iif"], r["oif"])
+                          if m and m["kind"] == "interface" and not re.search(r"[!*]", m["value"])]
     for ft in user_data.get("flowtables") or []:
         mentioned += list(ft.get("interfaces") or [])
     for name in mentioned:

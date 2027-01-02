@@ -294,6 +294,33 @@ class TestAddRuleToData:
         assert rule["state_new"] is True
         assert rule["state_rel"] is True
 
+    @pytest.mark.parametrize("posted,stored", [
+        ({"inbound_interface": "interface,bond0.41"},
+         {"inbound_interface": "bond0.41", "inbound_interface_type": "interface"}),
+        ({"outbound_interface": "interface_group,WANS", "inbound_interface": ""},
+         {"outbound_interface": "WANS", "outbound_interface_type": "interface_group"}),
+        ({"inbound_interface": "interface,!eth0", "outbound_interface": "interface,eth*"},
+         {"inbound_interface": "!eth0", "inbound_interface_type": "interface",
+          "outbound_interface": "eth*", "outbound_interface_type": "interface"}),
+        ({}, {}),
+    ])
+    def test_rule_with_interfaces(self, app, mock_session, mock_read_write, posted, stored):
+        capture = mock_read_write("package.chain_functions", _data_with_chain())
+        with app.test_request_context():
+            add_rule_to_data(mock_session, make_request({**_base_rule_form(rule="30"), **posted}))
+
+        rule = capture.written_data["ipv4"]["chains"]["OUTSIDE-IN"]["30"]
+        assert {k: v for k, v in rule.items() if "bound_interface" in k} == stored
+
+    @pytest.mark.parametrize("value", ["eth0", "interface,", "bogus,eth0"])
+    def test_rule_with_bad_interface_is_refused(self, app, mock_session, mock_read_write, value):
+        capture = mock_read_write("package.chain_functions", _data_with_chain())
+        form = {**_base_rule_form(rule="30"), "inbound_interface": value}
+        with app.test_request_context():
+            add_rule_to_data(mock_session, make_request(form))
+
+        assert capture.written_data is None
+
     def test_rule_with_disable_and_logging(self, app, mock_session, mock_read_write):
         data = _data_with_chain()
         capture = mock_read_write("package.chain_functions", data)
