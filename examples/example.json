@@ -1121,6 +1121,7 @@
                     "10",
                     "20",
                     "30",
+                    "35",
                     "40"
                 ],
                 "default": {
@@ -1171,6 +1172,22 @@
                     "source_port_type": "port",
                     "protocol": "",
                     "logging": true
+                },
+                "35": {
+                    "description": "Block anything routed to an internal interface",
+                    "action": "reject",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "logging": true,
+                    "outbound_interface": "INTERNAL_IFACES",
+                    "outbound_interface_type": "interface_group"
                 },
                 "40": {
                     "description": "Allow internet",
@@ -2582,6 +2599,7 @@
                     "10",
                     "20",
                     "30",
+                    "35",
                     "40"
                 ],
                 "default": {
@@ -2632,6 +2650,22 @@
                     "source_port_type": "port",
                     "protocol": "",
                     "logging": true
+                },
+                "35": {
+                    "description": "Block anything routed to an internal interface",
+                    "action": "reject",
+                    "dest_address": "",
+                    "dest_address_type": "address",
+                    "dest_port": "",
+                    "dest_port_type": "port",
+                    "source_address": "",
+                    "source_address_type": "address",
+                    "source_port": "",
+                    "source_port_type": "port",
+                    "protocol": "",
+                    "logging": true,
+                    "outbound_interface": "INTERNAL_IFACES",
+                    "outbound_interface_type": "interface_group"
                 },
                 "40": {
                     "description": "Allow internet",

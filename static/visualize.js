@@ -112,8 +112,15 @@
         return i.type === "custom" ? (i.type_label || "Custom") : TYPE_LABEL[i.type] || i.type;
     }
     const gid = (store, type, name) => `group:${store}:${type}:${name}`;
+    const ifaceText = e => (e.kind === "group" ? (e.negate ? "!@" : "@") + e.value : e.value);
     function hint(r) {
         const p = [];
+        if (r.iif) {
+            p.push("in " + ifaceText(r.iif));
+        }
+        if (r.oif) {
+            p.push("out " + ifaceText(r.oif));
+        }
         if (r.states && r.states.length) {
             p.push(r.states.join("/"));
         }
@@ -170,7 +177,7 @@
         }));
         const chains = F0.chains.filter(c => jumped.has(c.name));
         const used = new Set();
-        chains.forEach(c => c.rules.forEach(r => [r.src, r.dst, r.sport, r.dport].forEach(x => {
+        chains.forEach(c => c.rules.forEach(r => [r.src, r.dst, r.sport, r.dport, r.iif, r.oif].forEach(x => {
             if (x && x.kind === "group") {
                 used.add(`${x.store}|${x.group_type}|${x.value}`);
             }
@@ -226,7 +233,7 @@
                 const id = `crule:${c.name}:${r.n}`;
                 add(id, "crule", `${c.name} ${r.n}`, Object.assign({ chain: c.name }, r));
                 edges.push({ a: "chain:" + c.name, b: id, k: "contain" });
-                [r.src, r.dst, r.sport, r.dport].forEach(x => {
+                [r.src, r.dst, r.sport, r.dport, r.iif, r.oif].forEach(x => {
                     if (x && x.kind === "group") {
                         edges.push({ a: id, b: gid(x.store, x.group_type, x.value), k: "uses", dis: r.disabled });
                     }
